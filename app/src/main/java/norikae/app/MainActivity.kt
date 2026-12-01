@@ -140,6 +140,20 @@ class MainActivity : ComponentActivity() {
         val trip = Store.trip(ctx)
         val sanyoMissing = timetable.sanyoFrom(tab.origin).isEmpty()
         var confirmRoute by remember { mutableStateOf<Route?>(null) }
+        var confirmEnd by remember { mutableStateOf(false) }
+
+        // 「中止」はアラームをすべて消すので確認する（鳴っているのを止めるだけなら「起きた」）
+        if (confirmEnd) {
+            AlertDialog(
+                onDismissRequest = { confirmEnd = false },
+                title = { Text("乗車を中止しますか？") },
+                text = { Text("新開地・北鈴蘭台のアラームがすべて消えます。鳴っているアラームを止めるだけなら、鳴動画面の「起きた（止める）」を押してください（本アラームまで鳴りません）") },
+                confirmButton = {
+                    TextButton(onClick = { TripController.end(ctx); confirmEnd = false; refresh() }) { Text("中止する") }
+                },
+                dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("やめる") } },
+            )
+        }
 
         confirmRoute?.let { r ->
             // 出発まで15分以上あれば「予定」として入れ、15分前に知らせる
@@ -254,7 +268,7 @@ class MainActivity : ComponentActivity() {
                                         TripController.handle(ctx, TripEvent.UserFinished(TripController.now().second)); refresh()
                                     }) { Text(if (trip.taxi) "鈴蘭台で降りた" else "北鈴蘭台で降りた") }
                                 }
-                                OutlinedButton(onClick = { TripController.end(ctx); refresh() }) { Text("中止") }
+                                OutlinedButton(onClick = { confirmEnd = true }) { Text("中止") }
                             }
                         }
                     }
@@ -280,8 +294,12 @@ class MainActivity : ComponentActivity() {
             item {
                 Button(
                     onClick = {
+                        val kind = if (tab.redLabel) "特急" else "普通"
                         if (TripController.startFromBoardingNow(ctx, tab.origin, tab.boardingFilter)) {
                             toast("乗車時刻からアラームを設定しました")
+                        } else if (!sanyoMissing && TripController.startFromBoardingNow(ctx, tab.origin)) {
+                            // このタブの種別がもう無い（荒井の特急は 20:24 が最終）→ 種別を問わず乗車時刻に合わせる
+                            toast("${tab.origin.label}発の${kind}はもうないので、乗車時刻に一番近い電車で設定しました")
                         } else if (sanyoMissing) {
                             toast("経路を決められません。右上の設定で「荒井→新開地の所要分」を設定してください")
                         } else {

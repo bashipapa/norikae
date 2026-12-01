@@ -161,7 +161,7 @@ class FreeTripEngineTest {
         val s = Sim(via = StationId.SHINKAICHI)
         s.ride(path(ashiya, at(StationId.SANNOMIYA), motomachi, at(StationId.KOSOKU_KOBE), at(StationId.SHINKAICHI), stepM = 500.0))
         assertTrue(s.ringsAbout("三宮").isEmpty(), "三宮で鳴った: ${s.ringsAbout("三宮")}")
-        assertTrue(s.ringsAbout("まもなく新開地").isNotEmpty())
+        assertTrue(s.ringsAbout("新開地").isNotEmpty())
         assertTrue(s.ringsAbout("新開地に着きます").isNotEmpty())
     }
 
@@ -290,7 +290,7 @@ class FreeTripEngineTest {
         assertTrue(left in 10..14, "到着見込みが ${left}分")
         s.rings.clear()
         s.dark(left)
-        assertTrue(s.ringsAbout("まもなく新開地").any { it.level == 0 && "推定" in it.message }, "時刻での予告がない: ${s.rings}")
+        assertTrue(s.ringsAbout("新開地").any { it.level == 0 && "推定" in it.message }, "時刻での予告がない: ${s.rings}")
         assertTrue(s.ringsAbout("新開地に着きます").any { it.level == 1 && "推定" in it.message }, "時刻での本アラームがない: ${s.rings}")
         assertNotNull(s.state.arrivedAt, "着いたとみなしていない")
         // 降りた動きが無い → 3分後から確認アラーム（音）が毎分

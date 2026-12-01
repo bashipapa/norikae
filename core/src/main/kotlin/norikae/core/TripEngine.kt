@@ -468,22 +468,26 @@ class TripEngine(
         // 起こし直しは「起きた」を押していたら鳴らさない
         if (isRepeat && awake) return Transition(state, emptyList())
         val left = arr?.let { it - at.minutes }
+        val arrText = arr?.let { ServiceTime(it).toString() } ?: ""
+        val mainText = arr?.let { ServiceTime(it - settings.mainMinutes).toString() } ?: ""
+        val silence = "「起きた」を押すと本アラーム（$mainText）まで鳴りません"
         val message = when (kind) {
             AlarmKind.WAKE_REPEAT_SHINKAICHI ->
-                "起きて！あと${left}分で新開地" + if (state.umedaRisk) "（乗り過ごすと梅田まで行きます）" else ""
+                "起きて！新開地 ${arrText}着まであと${left}分。$silence" + if (state.umedaRisk) "（乗り過ごすと梅田まで行きます）" else ""
             AlarmKind.WAKE_REPEAT_KITA ->
-                "起きて！あと${left}分で" + if (state.taxi) "終点の鈴蘭台" else "北鈴蘭台"
+                "起きて！${if (state.taxi) "終点の鈴蘭台" else "北鈴蘭台"} ${arrText}着まであと${left}分。$silence"
             AlarmKind.SHINKAICHI_PRE ->
-                "まもなく新開地。起きてください" + if (state.umedaRisk) "（乗り過ごすと梅田まで行きます）" else ""
+                "予告：新開地 ${arrText}着（あと${left}分）。起きてください。" +
+                    (if (state.umedaRisk) "梅田行きなので早めに知らせています（乗り過ごすと梅田まで行きます）。" else "") + silence
             AlarmKind.SHINKAICHI_MAIN -> {
                 val wait = state.shinkaichiArr?.let { state.shintetsuDep - it }
                 val hurry = if (wait != null && wait <= Route.TIGHT_TRANSFER_MINUTES) "乗り換え${wait}分、走って！" else ""
                 "次は新開地。${hurry}降りて神戸電鉄 ${ServiceTime(state.shintetsuDep)} ${state.shintetsuDest}行きへ"
             }
             AlarmKind.KITA_PRE -> when {
-                state.taxi -> "まもなく終点の鈴蘭台。起きてください（鈴蘭台からタクシー）"
-                state.transferAtSuzurandai -> "鈴蘭台で三田行きに乗り換え。まもなく北鈴蘭台。起きてください"
-                else -> "まもなく北鈴蘭台。起きてください"
+                state.taxi -> "予告：終点の鈴蘭台 ${arrText}着（あと${left}分）。起きてください（鈴蘭台からタクシー）。$silence"
+                state.transferAtSuzurandai -> "鈴蘭台で三田行きに乗り換え。予告：北鈴蘭台 ${arrText}着（あと${left}分）。起きてください。$silence"
+                else -> "予告：北鈴蘭台 ${arrText}着（あと${left}分）。起きてください。$silence"
             }
             AlarmKind.KITA_MAIN -> if (state.taxi) "次は終点の鈴蘭台。降りてください" else "次は北鈴蘭台。降りてください"
             else -> ""
