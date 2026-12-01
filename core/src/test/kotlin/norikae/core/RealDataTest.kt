@@ -267,22 +267,22 @@ class NoOvershootWarningBefore21Test {
 
     @Test
     fun eveningLimitedHasNoWarningAndNormalPreAlarm() {
-        // 17:14 直通特急（大阪梅田行き）：21時より前なので警告なし、新開地の予告は通常の5分前
+        // 17:14 直通特急（大阪梅田行き）：21時より前なので警告なし、新開地の予告は2分前
         val r = planner.plan(t("17:00"), Origin.ARAI) { it.type.isLimited }.first { it.sanyo!!.dep == t("17:14") }
         assertTrue(r.sanyo!!.goesToUmeda)
         assertFalse(r.umedaRisk)
         val pre = AlarmPlanner.plan(r).first { it.kind == AlarmKind.SHINKAICHI_PRE }
-        assertEquals(r.shinkaichiArr!! - 5, pre.at)
+        assertEquals(r.shinkaichiArr!! - 2, pre.at)
         assertFalse(pre.message.contains("梅田"))
     }
 
     @Test
     fun after21StillWarns() {
-        // 明石 21:13 直通特急は21時以降なので警告あり、予告は8分前
+        // 明石 21:13 直通特急は21時以降なので警告あり。予告は（梅田行きでも）2分前
         val r = planner.plan(t("21:00"), Origin.AKASHI) { it.type.isLimited }.first()
         assertTrue(r.umedaRisk)
         val pre = AlarmPlanner.plan(r).first { it.kind == AlarmKind.SHINKAICHI_PRE }
-        assertEquals(r.shinkaichiArr!! - 8, pre.at)
+        assertEquals(r.shinkaichiArr!! - 2, pre.at)
     }
 }
 

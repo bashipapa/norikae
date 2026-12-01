@@ -29,12 +29,12 @@ enum class AlarmKind {
 data class PlannedAlarm(val kind: AlarmKind, val at: ServiceTime, val message: String)
 
 data class AlarmSettings(
-    /** 新開地の予告: 到着の何分前か */
-    val shinkaichiPreMinutes: Int = 5,
-    /** 直通特急など梅田まで行く列車のときの新開地予告 */
-    val shinkaichiPreMinutesUmedaRisk: Int = 8,
-    /** 北鈴蘭台の予告（鈴蘭台の手前あたり） */
-    val kitaPreMinutes: Int = 5,
+    /** 新開地の予告: 到着の何分前か（2026-12-01「2分前で十分」） */
+    val shinkaichiPreMinutes: Int = 2,
+    /** 直通特急など梅田まで行く列車のときの新開地予告（以前は8分前。早すぎるとの声で2分前に） */
+    val shinkaichiPreMinutesUmedaRisk: Int = 2,
+    /** 北鈴蘭台の予告 */
+    val kitaPreMinutes: Int = 2,
     /** 本アラーム: 到着の何分前か */
     val mainMinutes: Int = 1,
     /** 到着から何分後に「降りたか」を確認するか */

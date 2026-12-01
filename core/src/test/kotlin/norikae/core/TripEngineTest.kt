@@ -35,7 +35,7 @@ class TripEngineTest {
         val tr = started()
         val schedule = tr.actions.filterIsInstance<TripAction.Schedule>().single()
         assertEquals(
-            listOf("22:15", "22:19", "22:22", "22:40", "22:44", "22:47"),
+            listOf("22:18", "22:19", "22:22", "22:43", "22:44", "22:47"),
             schedule.alarms.map { it.at.toString() },
         )
     }
@@ -43,7 +43,8 @@ class TripEngineTest {
     @Test
     fun umedaRiskMakesShinkaichiPreAlarmEarlier() {
         val schedule = started(umeda = true).actions.filterIsInstance<TripAction.Schedule>().single()
-        assertEquals("22:12", schedule.alarms.first { it.kind == AlarmKind.SHINKAICHI_PRE }.at.toString())
+        // 2026-12-01 から梅田行きも2分前（以前は8分前）
+        assertEquals("22:18", schedule.alarms.first { it.kind == AlarmKind.SHINKAICHI_PRE }.at.toString())
     }
 
     @Test
@@ -185,7 +186,7 @@ class TripEngineTest {
         val start = engine.start(route, "2026-11-09")
         assertTrue(start.state.taxi)
         val kitaAlarms = start.actions.filterIsInstance<TripAction.Schedule>().single().alarms.filter { !it.kind.isShinkaichi }
-        assertEquals(listOf("24:12", "24:16", "24:19"), kitaAlarms.map { it.at.toString() })
+        assertEquals(listOf("24:15", "24:16", "24:19"), kitaAlarms.map { it.at.toString() })
         var s = start.state
         s = engine.reduce(s, TripEvent.MotionChanged(Motion.WALKING, t("24:00"))).state
         // 鈴蘭台止まりに乗っても「電車違い」にはしない
