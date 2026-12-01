@@ -312,12 +312,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // このタブの種別（特急／普通）がもう無いときは、同じ駅のほかの電車を出す（特急の最終 20:24 のあとに何も出なくなるのを防ぐ）
+            val fallback = if (routes.isEmpty() && !sanyoMissing) planner.plan(now, tab.origin) else emptyList()
             if (routes.isEmpty()) {
-                item { Text("この時刻以降に帰れる電車はありません") }
+                val kind = if (tab.redLabel) "特急" else "普通"
+                val lastOfKind = timetable.sanyoFrom(tab.origin).filter(tab.filter).maxByOrNull { it.dep }?.dep
+                item {
+                    Text(
+                        if (fallback.isEmpty()) "この時刻以降に帰れる電車はありません"
+                        else "この時刻以降、${tab.origin.label}発の${kind}はありません" +
+                            (lastOfKind?.let { "（${kind}の最終 ${it}発）" } ?: "") + "。ほかの電車：",
+                        color = if (fallback.isEmpty()) Color.Unspecified else AMBER,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
-            if (routes.isNotEmpty()) item { RouteHeader(tab.origin) }
-            items(routes) { route ->
-                RouteCard(route, recommended = route == recommended, shortest = route == shortestRoute) { confirmRoute = route }
+            val shown = if (routes.isEmpty()) fallback else routes
+            val shownRecommended = if (routes.isEmpty()) planner.recommend(fallback, Store.localTolerance(ctx)) else recommended
+            val shownShortest = if (routes.isEmpty()) planner.shortest(fallback) else shortestRoute
+            if (shown.isNotEmpty()) item { RouteHeader(tab.origin) }
+            items(shown) { route ->
+                RouteCard(route, recommended = route == shownRecommended, shortest = route == shownShortest) { confirmRoute = route }
             }
 
             item { Spacer(Modifier.padding(bottom = 24.dp)) }
