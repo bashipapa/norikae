@@ -78,14 +78,18 @@ object TripController {
         origin: Origin = Origin.ARAI,
         filter: (SanyoTrain) -> Boolean = { true },
         fromForeground: Boolean = true,
+        /** 乗った時刻を [origin] の駅の時刻に直したもの（伊保で乗ったら +1分）。無ければ今 */
+        boardedAt: ServiceTime? = null,
+        how: String? = null,
     ): Boolean {
         val (_, time) = now()
-        val route = planner(ctx).routeFromBoarding(time, origin, filter)
+        val at = boardedAt ?: time
+        val route = planner(ctx).routeFromBoarding(at, origin, filter)
         if (route == null) {
-            TripLog.add(ctx, TripLog.Category.START, "${origin.label} ${time}乗車で経路を決められなかった（終電後など）")
+            TripLog.add(ctx, TripLog.Category.START, "${origin.label} ${at}乗車で経路を決められなかった（終電後など）")
             return false
         }
-        start(ctx, route, fromForeground, how = if (fromForeground) "${origin.label}で今乗った" else "自動開始・${origin.label}")
+        start(ctx, route, fromForeground, how = how ?: if (fromForeground) "${origin.label}で今乗った" else "自動開始・${origin.label}")
         return true
     }
 
@@ -169,10 +173,10 @@ object TripController {
             if (log) TripLog.add(ctx, TripLog.Category.AUTO, "乗り物を検知。自動開始しない：土日または「今日は休み」")
             return
         }
-        // 受信時点では位置がないので、「乗る駅（荒井・山陽明石）の範囲を出た時刻」（GeofenceReceiver が保存）で判定する
+        // 受信時点では位置がないので、「乗る駅（荒井・伊保・山陽明石・三宮）の範囲を出た時刻」（GeofenceReceiver が保存）で判定する
         val left = Store.leftOrigin(ctx, date)
         if (left == null) {
-            if (log) TripLog.add(ctx, TripLog.Category.AUTO, "乗り物を検知。自動開始しない：今日は荒井・山陽明石の範囲を出た記録がない（位置情報「常に許可」が必要）")
+            if (log) TripLog.add(ctx, TripLog.Category.AUTO, "乗り物を検知。自動開始しない：今日は荒井・伊保・山陽明石・三宮の範囲を出た記録がない（位置情報「常に許可」が必要）")
             return
         }
         val shouldStart = rule.shouldStart(time, motion, nearArai = null, leftAraiAt = left.second)
@@ -180,9 +184,19 @@ object TripController {
             if (log) TripLog.add(ctx, TripLog.Category.AUTO, "乗り物を検知。自動開始しない：${left.first.label}を出たのが ${left.second}（${rule.withinMinutesAfterLeavingArai}分以上前）")
             return
         }
-        // 明石は特急・普通どちらに乗ったか分からないので、乗った時刻に一番近い列車にする
-        if (!startFromBoardingNow(ctx, left.first, fromForeground = false)) {
-            Notifier.info(ctx, "飲み会モード：乗車を検知しましたが、経路を決められません。アプリ右上の設定で「荒井→新開地の所要分」を設定してください")
+        val place = left.first
+        val origin = place.origin
+        if (origin == null) {
+            // 三宮：地下鉄（谷上）か阪神・阪急（新開地）か分からないので、どこからでもモード（位置と時刻で両方起こす）
+            FreeController.start(
+                ctx, via = null, how = "自動開始・三宮で乗車", fromForeground = false,
+                onBoardAt = place.station, departedAt = left.second,
+            )
+            return
+        }
+        // 明石は特急・普通どちらに乗ったか分からないので、乗った時刻に一番近い列車にする。伊保は荒井の時刻表を1分ずらす
+        if (!startFromBoardingNow(ctx, origin, fromForeground = false, boardedAt = time + place.minutesToOrigin, how = "自動開始・${place.label}で乗車")) {
+            Notifier.info(ctx, "飲み会モード：乗車を検知しましたが、経路を決められません（終電後など）")
         }
     }
 

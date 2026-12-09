@@ -14,12 +14,12 @@ import com.google.android.gms.location.DetectedActivity
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
-import norikae.core.Origin
+import norikae.core.AutoStartPlace
 
 /**
  * 常時登録しておく判定（電池消費が少ないもの）。
  * - 乗り物/歩行/停止 の切り替わり
- * - 乗る駅（荒井・山陽明石）の範囲から出たこと（ジオフェンス）
+ * - 乗る駅（荒井・伊保・山陽明石・三宮）の範囲から出たこと（ジオフェンス）
  */
 object Sensing {
     /** 以前の版で使っていた荒井のジオフェンスの ID（消すため） */
@@ -48,16 +48,16 @@ object Sensing {
             .requestActivityTransitionUpdates(ActivityTransitionRequest(transitions), motionIntent(ctx))
     }
 
-    /** 乗る駅（荒井・山陽明石）の範囲を出たことを検知するジオフェンス。requestId は Origin の名前 */
+    /** 乗る駅（荒井・伊保・山陽明石・三宮）の範囲を出たことを検知するジオフェンス。requestId は AutoStartPlace の名前 */
     @SuppressLint("MissingPermission")
     fun registerOriginGeofences(ctx: Context) {
         if (!has(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) return
         if (!has(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) return
         val stations = Store.stations(ctx)
-        val geofences = Origin.entries.mapNotNull { origin ->
-            val loc = stations[origin.station] ?: return@mapNotNull null
+        val geofences = AutoStartPlace.entries.mapNotNull { place ->
+            val loc = stations[place.station] ?: return@mapNotNull null
             Geofence.Builder()
-                .setRequestId(origin.name)
+                .setRequestId(place.name)
                 .setCircularRegion(loc.lat, loc.lon, ORIGIN_RADIUS_M)
                 .setExpirationDuration(Geofence.NEVER_EXPIRE)
                 .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_EXIT)
@@ -69,7 +69,7 @@ object Sensing {
             .addGeofences(geofences)
             .build()
         val client = LocationServices.getGeofencingClient(ctx)
-        val ids = Origin.entries.map { it.name } + OLD_ARAI_ID
+        val ids = AutoStartPlace.entries.map { it.name } + OLD_ARAI_ID
         client.removeGeofences(ids).addOnCompleteListener {
             client.addGeofences(request, geofenceIntent(ctx))
         }

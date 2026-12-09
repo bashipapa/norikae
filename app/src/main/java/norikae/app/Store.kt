@@ -1,9 +1,9 @@
 package norikae.app
 
 import android.content.Context
+import norikae.core.AutoStartPlace
 import norikae.core.FreeState
 import norikae.core.LatLon
-import norikae.core.Origin
 import norikae.core.ServiceTime
 import norikae.core.StationId
 import norikae.core.StationLocations
@@ -103,15 +103,15 @@ object Store {
     // ---- 乗る駅（荒井・山陽明石）の範囲を出た時刻（自動開始用） ----
 
     /** その営業日に最後に出た乗る駅と時刻 */
-    fun leftOrigin(ctx: Context, serviceDate: LocalDate): Pair<Origin, ServiceTime>? {
+    fun leftOrigin(ctx: Context, serviceDate: LocalDate): Pair<AutoStartPlace, ServiceTime>? {
         val parts = prefs(ctx).getString(KEY_LEFT_ORIGIN, null)?.split("|") ?: return null
         if (parts.size != 3 || parts[0] != serviceDate.toString()) return null
-        val origin = Origin.entries.firstOrNull { it.name == parts[1] } ?: return null
-        return origin to ServiceTime(parts[2].toInt())
+        val place = AutoStartPlace.entries.firstOrNull { it.name == parts[1] } ?: return null
+        return place to ServiceTime(parts[2].toInt())
     }
 
-    fun saveLeftOrigin(ctx: Context, serviceDate: LocalDate, origin: Origin, time: ServiceTime) {
-        prefs(ctx).edit().putString(KEY_LEFT_ORIGIN, "$serviceDate|${origin.name}|${time.minutes}").apply()
+    fun saveLeftOrigin(ctx: Context, serviceDate: LocalDate, place: AutoStartPlace, time: ServiceTime) {
+        prefs(ctx).edit().putString(KEY_LEFT_ORIGIN, "$serviceDate|${place.name}|${time.minutes}").apply()
     }
 
     /** 最後に開いていたタブ */

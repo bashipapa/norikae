@@ -74,6 +74,7 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.delay
 import norikae.core.DrinkingModeRule
+import norikae.core.FreePhase
 import norikae.core.LatLon
 import norikae.core.RingKind
 import norikae.core.Origin
@@ -407,12 +408,11 @@ class MainActivity : ComponentActivity() {
                     )
                     if (FreeController.canChooseVia(free)) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (free.via != StationId.TANIGAMI) OutlinedButton(onClick = {
-                                FreeController.handle(ctx, TripEvent.UserChoseVia(StationId.TANIGAMI, TripController.now().second)); refresh()
-                            }) { Text("三宮→谷上 経由に変更") }
-                            if (free.via != StationId.SHINKAICHI) OutlinedButton(onClick = {
-                                FreeController.handle(ctx, TripEvent.UserChoseVia(StationId.SHINKAICHI, TripController.now().second)); refresh()
-                            }) { Text("新開地 経由に変更") }
+                            FreeController.viaButtonLabels(free).forEach { (via, label) ->
+                                if (free.via != via) OutlinedButton(onClick = {
+                                    FreeController.handle(ctx, TripEvent.UserChoseVia(via, TripController.now().second)); refresh()
+                                }) { Text(if (free.phase == FreePhase.FROM_SANNOMIYA_UNKNOWN) label else "$label に変更") }
+                            }
                         }
                     }
                     FreeController.offButtonLabel(ctx, free)?.let { label ->

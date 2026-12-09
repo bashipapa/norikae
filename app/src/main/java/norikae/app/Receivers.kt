@@ -9,8 +9,8 @@ import com.google.android.gms.location.DetectedActivity
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingEvent
 import norikae.core.AlarmKind
+import norikae.core.AutoStartPlace
 import norikae.core.Motion
-import norikae.core.Origin
 import norikae.core.RingKind
 import norikae.core.TripEvent
 
@@ -69,18 +69,18 @@ class MotionReceiver : BroadcastReceiver() {
     }
 }
 
-/** 乗る駅（荒井・山陽明石）の範囲を出た（自動開始用） */
+/** 乗る駅（荒井・伊保・山陽明石・三宮）の範囲を出た（自動開始用） */
 class GeofenceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val event = GeofencingEvent.fromIntent(intent) ?: return
         if (event.hasError()) return
         if (event.geofenceTransition != Geofence.GEOFENCE_TRANSITION_EXIT) return
-        val origin = event.triggeringGeofences.orEmpty()
-            .firstNotNullOfOrNull { g -> Origin.entries.firstOrNull { it.name == g.requestId } }
+        val place = event.triggeringGeofences.orEmpty()
+            .firstNotNullOfOrNull { g -> AutoStartPlace.entries.firstOrNull { it.name == g.requestId } }
             ?: return
         val (date, time) = TripController.now()
-        Store.saveLeftOrigin(context, date, origin, time)
-        TripLog.add(context, TripLog.Category.PLACE, "${origin.label}駅の範囲（半径300m）を出た")
+        Store.saveLeftOrigin(context, date, place, time)
+        TripLog.add(context, TripLog.Category.PLACE, "${place.label}駅の範囲（半径300m）を出た")
     }
 }
 

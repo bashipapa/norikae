@@ -26,6 +26,11 @@ enum class FreePhase {
     TO_SANNOMIYA,
     /** 三宮に着いた。降りて地下鉄に乗ったか、そのまま新開地へ向かっているかを見ている */
     AT_SANNOMIYA,
+    /**
+     * 三宮で乗ったところから始めた（自動開始）。地下鉄（谷上行き）か阪神・阪急（新開地方面）か分からない。
+     * 位置で分かればその区間へ。位置が無ければ、新開地（+8分）と谷上（+10分）の両方を時刻で起こす
+     */
+    FROM_SANNOMIYA_UNKNOWN,
     /** 新開地に近づいている（新開地で神戸電鉄に乗り換え） */
     TO_SHINKAICHI,
     /** 谷上に近づいている（地下鉄北神線。谷上が終点） */
@@ -68,6 +73,8 @@ data class FreeState(
     val offConfirmedAt: Int? = null,
     /** 三宮で降りた（歩いた・ボタン） */
     val offAtSannomiya: Boolean = false,
+    /** 三宮から乗ったとき（路線不明）、谷上向けの2回目の本アラームを鳴らした */
+    val secondMainRung: Boolean = false,
     /** 乗り換えで歩いたあと、乗り物に乗った時刻 */
     val boardedAt: Int? = null,
     /** 乗り過ごしのあと降りて戻るとき、降りた場所から駅までの距離。戻りの本アラームはこれより近づいてから */
@@ -169,8 +176,24 @@ class FreeTripEngine(
         private val WAKE_TARGETS = setOf(StationId.SANNOMIYA, StationId.SHINKAICHI, StationId.TANIGAMI, StationId.KITA_SUZURANDAI)
     }
 
-    fun start(serviceDate: String, at: ServiceTime, via: StationId? = null): FreeTransition {
+    /**
+     * 開始。[onBoardAt] が三宮なら「三宮でもう電車に乗っている」状態から始める（自動開始）。
+     * [departedAt] はその電車が三宮を出た時刻の見込み（駅の範囲を出た時刻など。無ければ今）
+     */
+    fun start(serviceDate: String, at: ServiceTime, via: StationId? = null, onBoardAt: StationId? = null, departedAt: Int? = null): FreeTransition {
         val state = FreeState(serviceDate = serviceDate, startedAt = at.minutes, via = via)
+        if (onBoardAt == StationId.SANNOMIYA) {
+            val dep = departedAt ?: at.minutes
+            val onBoard = state.copy(phase = FreePhase.FROM_SANNOMIYA_UNKNOWN, arrivedAt = dep, boardedAt = dep)
+            val s = when (via) {
+                StationId.TANIGAMI -> newLeg(onBoard, StationId.TANIGAMI, FreePhase.TO_TANIGAMI).copy(expectedArr = dep + SANNOMIYA_TO_TANIGAMI_MIN)
+                StationId.SHINKAICHI -> newLeg(onBoard, StationId.SHINKAICHI, FreePhase.TO_SHINKAICHI)
+                    .copy(viaSannomiya = true, expectedArr = dep + SANNOMIYA_TO_SHINKAICHI_MIN)
+                else -> onBoard
+            }
+            val note = if (via == null) "地下鉄（谷上）か阪神・阪急（新開地）かは位置で判断します。位置が無ければ新開地（約8分後）と谷上（約10分後）の両方で起こします" else viaLabel(via)
+            return FreeTransition(s, listOf(TripAction.Notify("どこからでもモード（三宮から乗車）：$note")))
+        }
         return FreeTransition(state, listOf(TripAction.Notify("どこからでもモード：${viaLabel(via)}。近づいたら起こします")))
     }
 
@@ -183,6 +206,7 @@ class FreeTripEngine(
     /** 「降りた」ボタンの文言（今の区間で降りる駅） */
     fun offButtonLabel(state: FreeState): String? = when (state.phase) {
         FreePhase.TO_SANNOMIYA, FreePhase.AT_SANNOMIYA -> if (state.offAtSannomiya) null else "三宮で降りた（地下鉄で谷上へ）"
+        FreePhase.FROM_SANNOMIYA_UNKNOWN -> if (state.offConfirmedAt != null) null else "降りた（新開地か谷上で）"
         FreePhase.TO_SHINKAICHI -> "新開地で降りた（神戸電鉄へ）"
         FreePhase.TO_TANIGAMI -> "谷上で降りた（神戸電鉄へ）"
         FreePhase.TO_KITA -> "北鈴蘭台で降りた（終了）"
@@ -226,6 +250,17 @@ class FreeTripEngine(
             FreePhase.TO_SANNOMIYA ->
                 if (via == StationId.SHINKAICHI) s = newLeg(s, StationId.SHINKAICHI, FreePhase.TO_SHINKAICHI)
             FreePhase.AT_SANNOMIYA -> Unit // evaluate で谷上・新開地へ進める
+            FreePhase.FROM_SANNOMIYA_UNKNOWN -> {
+                // 三宮から乗った電車がどちらか教えてもらった
+                val dep = state.arrivedAt ?: t.minutes
+                s = when (via) {
+                    StationId.TANIGAMI -> newLeg(s, StationId.TANIGAMI, FreePhase.TO_TANIGAMI).copy(expectedArr = maxOf(dep + SANNOMIYA_TO_TANIGAMI_MIN, t.minutes + 1))
+                    StationId.SHINKAICHI -> newLeg(s, StationId.SHINKAICHI, FreePhase.TO_SHINKAICHI)
+                        .copy(viaSannomiya = true, expectedArr = maxOf(dep + SANNOMIYA_TO_SHINKAICHI_MIN, t.minutes + 1))
+                    else -> s
+                }
+                acts += TripAction.StopRinging
+            }
             else -> return FreeTransition(state, emptyList())
         }
         acts += TripAction.Notify("乗り換え：${viaLabel(via)}")
@@ -253,6 +288,8 @@ class FreeTripEngine(
                     )
                 }
             FreePhase.TO_KITA -> return done(state, "おかえりなさい")
+            // 三宮から乗って路線不明：新開地か谷上で降りた。神戸電鉄に乗ったら北鈴蘭台へ
+            FreePhase.FROM_SANNOMIYA_UNKNOWN -> state.copy(offConfirmedAt = t.minutes, rings = 0, lastRingAt = null)
             FreePhase.HEADING, FreePhase.DONE -> return FreeTransition(state, emptyList())
         }
         val next = evaluate(s, t, newFix = false)
@@ -314,6 +351,7 @@ class FreeTripEngine(
     ): FreeState = when (s.phase) {
         FreePhase.HEADING -> heading(s, here, prev, t, firstFix, acts)
         FreePhase.AT_SANNOMIYA -> atSannomiya(s, here, t, acts)
+        FreePhase.FROM_SANNOMIYA_UNKNOWN -> fromSannomiyaUnknown(s, here, t, acts)
         FreePhase.TO_SANNOMIYA, FreePhase.TO_SHINKAICHI, FreePhase.TO_TANIGAMI, FreePhase.TO_KITA ->
             leg(s, here, prev, t, newFix, acts)
         FreePhase.OVERSHOT -> overshot(s, here, t, acts)
@@ -411,6 +449,69 @@ class FreeTripEngine(
                 acts += TripAction.Notify("三宮で降りた動きが無いので、新開地でも起こします")
                 return towardShinkaichiFromSannomiya(s, t, acts, arrivedAt, byLocation = false).copy(rings = s.rings)
             }
+        }
+        return s
+    }
+
+    /**
+     * 三宮で乗ったところから始めた（路線不明）。
+     * 位置で分かればその区間へ。歩いたら「新開地か谷上で降りた」。位置が無ければ時刻で両方を起こし、降りた動きが無ければ確認を鳴らす。
+     */
+    private fun fromSannomiyaUnknown(s0: FreeState, here: LatLon?, t: ServiceTime, acts: MutableList<TripAction>): FreeState {
+        var s = s0
+        val dep = s.arrivedAt ?: t.minutes
+        if (here != null && s.offConfirmedAt == null) {
+            val nearShinKobe = (dist(StationId.SHIN_KOBE, here) ?: Double.MAX_VALUE) <= NEAR_SHIN_KOBE_M
+            val towardTanigami = nearShinKobe || closerThanStations(StationId.TANIGAMI, here, from = StationId.SANNOMIYA, by = 1000.0)
+            val towardShinkaichi = closerThanStations(StationId.SHINKAICHI, here, from = StationId.SANNOMIYA, by = 800.0)
+            if (towardTanigami) {
+                acts += TripAction.StopRinging
+                acts += TripAction.Notify("地下鉄で谷上方面に向かっています。谷上の手前で起こします")
+                val expected = if (nearShinKobe) t.minutes + SHIN_KOBE_TO_TANIGAMI_MIN else maxOf(dep + SANNOMIYA_TO_TANIGAMI_MIN, t.minutes + 1)
+                return newLeg(s, StationId.TANIGAMI, FreePhase.TO_TANIGAMI).copy(expectedArr = expected)
+            }
+            if (towardShinkaichi && s.lastMotion != Motion.WALKING) {
+                acts += TripAction.StopRinging
+                acts += TripAction.Notify("阪神・阪急で新開地方面に向かっています。新開地の手前で起こします")
+                return newLeg(s, StationId.SHINKAICHI, FreePhase.TO_SHINKAICHI)
+                    .copy(viaSannomiya = true, expectedArr = maxOf(dep + SANNOMIYA_TO_SHINKAICHI_MIN, t.minutes + 1))
+            }
+        }
+        // 歩いた
+        val walked = s.walkedAt?.takeIf { it >= dep }
+        if (walked != null && s.offConfirmedAt == null) {
+            if (walked < dep + SANNOMIYA_TO_SHINKAICHI_MIN - 3) {
+                // 乗ってすぐ歩いた → 電車ではなかった（まだ三宮にいる）。降りて地下鉄に乗るのを待つ流れへ
+                acts += TripAction.Notify("三宮で降りたようです。地下鉄に乗ったら谷上の手前で起こします")
+                return s.copy(phase = FreePhase.AT_SANNOMIYA, target = StationId.SANNOMIYA, offAtSannomiya = true, offConfirmedAt = walked, rings = 0)
+            }
+            acts += TripAction.StopRinging
+            acts += TripAction.Notify("降りました（新開地か谷上）。神戸電鉄に乗ったら北鈴蘭台の手前で起こします")
+            s = s.copy(offConfirmedAt = walked, rings = 0)
+        }
+        if (s.offConfirmedAt != null) {
+            boardedAfterOff(s)?.let { boarded ->
+                acts += TripAction.Notify("神戸電鉄に乗りました。北鈴蘭台の手前で起こします")
+                return toKita(s, null, boarded + SHINKAICHI_TO_KITA_MIN, acts)
+            }
+            return s
+        }
+        // 位置が無い：時刻で両方を起こす（新開地 +8分、谷上 +10分）
+        val elapsed = t.minutes - dep
+        if (!s.preRung && elapsed >= SANNOMIYA_TO_SHINKAICHI_MIN - 2) {
+            acts += TripAction.Ring(RingKind.WAKE, "予告：阪神・阪急なら新開地まであと2分、地下鉄なら谷上まであと4分。起きてください（位置が取れないため時刻で推定）", VIBRATE_ONLY)
+            s = s.copy(preRung = true, preAt = t.minutes, lastRingAt = t.minutes)
+        }
+        if (!s.mainRung && elapsed >= SANNOMIYA_TO_SHINKAICHI_MIN - 1) {
+            acts += TripAction.Ring(RingKind.WAKE, "阪神・阪急なら次は新開地（降りて神戸電鉄へ）。地下鉄なら谷上まであと3分", 1)
+            s = s.copy(mainRung = true, mainAt = t.minutes, lastRingAt = t.minutes)
+        }
+        if (!s.secondMainRung && elapsed >= SANNOMIYA_TO_TANIGAMI_MIN - 1) {
+            acts += TripAction.Ring(RingKind.WAKE, "地下鉄なら次は終点の谷上（降りて神戸電鉄へ）", 1)
+            s = s.copy(secondMainRung = true, lastRingAt = t.minutes)
+        }
+        if (elapsed >= SANNOMIYA_TO_TANIGAMI_MIN + CHECK_AFTER_MIN) {
+            s = ringCheck(s, "新開地か谷上に着いているはずです。降りましたか？降りていれば「降りた」を押してください。降りていなければ次の駅で降りて戻ってください", t, acts)
         }
         return s
     }
@@ -584,8 +685,13 @@ class FreeTripEngine(
         var s = s0
         if (here != null && d != null) {
             if (d <= AT_M && offTrain(s, t)) return doneState(s, "おかえりなさい（北鈴蘭台で降りました）", acts)
-            val next = if (s.kitaFrom == StationId.TANIGAMI) StationId.SUZURANDAI else StationId.YAMANOMACHI
-            val nextCloser = (dist(next, here) ?: Double.MAX_VALUE) < d
+            // 北鈴蘭台の次の駅：谷上から来たら鈴蘭台、新開地から来たら山の街。どちらか分からなければ両方
+            val nexts = when (s.kitaFrom) {
+                StationId.TANIGAMI -> listOf(StationId.SUZURANDAI)
+                StationId.SHINKAICHI -> listOf(StationId.YAMANOMACHI)
+                else -> listOf(StationId.SUZURANDAI, StationId.YAMANOMACHI)
+            }
+            val nextCloser = nexts.any { (dist(it, here) ?: Double.MAX_VALUE) < d }
             val beyond = ((s.minDist ?: d) <= KITA_MAIN_M && d > 250.0 && nextCloser ||
                 s.arrivedAt != null && !offConfirmed(s) && d >= GONE_M) && s.lastMotion != Motion.WALKING
             s = confirmBeyond(s, beyond, t, acts)
@@ -705,7 +811,7 @@ class FreeTripEngine(
         expectedArr = null, arrivedAt = null, offConfirmedAt = null, returnFromM = null, rings = 0, viaSannomiya = false,
     )
 
-    private fun toKita(s: FreeState, from: StationId, expectedArr: Int, acts: MutableList<TripAction>): FreeState {
+    private fun toKita(s: FreeState, from: StationId?, expectedArr: Int, acts: MutableList<TripAction>): FreeState {
         acts += TripAction.StopRinging
         return newLeg(s, StationId.KITA_SUZURANDAI, FreePhase.TO_KITA).copy(kitaFrom = from, expectedArr = expectedArr)
     }

@@ -30,7 +30,17 @@ object FreeController {
      * [intro] があれば開始の案内として通知する
      */
     @Synchronized
-    fun start(ctx: Context, via: StationId?, how: String = "画面から", startService: Boolean = true, intro: String? = null) {
+    fun start(
+        ctx: Context,
+        via: StationId?,
+        how: String = "画面から",
+        startService: Boolean = true,
+        intro: String? = null,
+        fromForeground: Boolean = true,
+        /** 三宮でもう乗っている状態から始める（自動開始）。[departedAt] は三宮を出た時刻の見込み */
+        onBoardAt: StationId? = null,
+        departedAt: norikae.core.ServiceTime? = null,
+    ) {
         if (TripController.isActive(ctx)) {
             TripLog.add(ctx, TripLog.Category.START, "時刻表の乗車を終了してから、どこからでもモードを開始")
             TripController.end(ctx)
@@ -48,9 +58,9 @@ object FreeController {
         } else {
             TripLog.add(ctx, TripLog.Category.SYSTEM, "駅の位置：三宮・新開地・谷上・北鈴蘭台あり")
         }
-        val tr = e.start(date.toString(), time, via)
+        val tr = e.start(date.toString(), time, via, onBoardAt, departedAt?.minutes)
         apply(ctx, if (intro == null) tr else FreeTransition(tr.state, listOf(TripAction.Notify(intro))), before = null)
-        if (startService) TripService.start(ctx, fromForeground = true)
+        if (startService) TripService.start(ctx, fromForeground = fromForeground)
     }
 
     @Synchronized
@@ -102,6 +112,7 @@ object FreeController {
         }
         FreePhase.TO_SANNOMIYA -> "三宮に近づいています"
         FreePhase.AT_SANNOMIYA -> if (state.offAtSannomiya) "三宮で降りた（地下鉄に乗るのを待っています）" else "三宮（降りて地下鉄か、そのまま新開地かを判断中）"
+        FreePhase.FROM_SANNOMIYA_UNKNOWN -> if (state.offConfirmedAt != null) "新開地か谷上で降りた（神戸電鉄に乗るのを待っています）" else "三宮から乗車中（地下鉄か阪神・阪急かを判断中）"
         FreePhase.TO_SHINKAICHI -> "新開地に向かっています"
         FreePhase.TO_TANIGAMI -> "谷上に向かっています"
         FreePhase.TO_KITA -> "北鈴蘭台に向かっています"
@@ -122,7 +133,18 @@ object FreeController {
 
     /** 乗り換えの選び直しができる段階か（三宮に着くまで） */
     fun canChooseVia(state: FreeState) =
-        state.phase == FreePhase.HEADING || state.phase == FreePhase.TO_SANNOMIYA || state.phase == FreePhase.AT_SANNOMIYA
+        state.phase == FreePhase.HEADING || state.phase == FreePhase.TO_SANNOMIYA || state.phase == FreePhase.AT_SANNOMIYA ||
+            (state.phase == FreePhase.FROM_SANNOMIYA_UNKNOWN && state.offConfirmedAt == null)
+
+    /** 乗り換えを選ぶボタンの文言（三宮から乗った直後は「どの電車に乗ったか」） */
+    fun viaButtonLabels(state: FreeState): List<Pair<StationId, String>> =
+        if (state.phase == FreePhase.FROM_SANNOMIYA_UNKNOWN) listOf(
+            StationId.TANIGAMI to "地下鉄（谷上行き）に乗った",
+            StationId.SHINKAICHI to "阪神・阪急（新開地方面）に乗った",
+        ) else listOf(
+            StationId.TANIGAMI to "三宮で乗り換え（谷上へ）",
+            StationId.SHINKAICHI to "このまま新開地へ",
+        )
 
     private fun apply(ctx: Context, transition: FreeTransition, before: FreeState?) {
         val state = transition.state

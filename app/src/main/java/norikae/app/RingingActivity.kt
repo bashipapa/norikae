@@ -78,10 +78,7 @@ class RingingActivity : ComponentActivity() {
                         }
                         // 三宮に着くまでは、乗り換える駅を選べる
                         if (free != null && FreeController.canChooseVia(free) && free.phase != FreePhase.AT_SANNOMIYA) {
-                            listOf(
-                                StationId.TANIGAMI to "三宮で乗り換え（谷上へ）",
-                                StationId.SHINKAICHI to "このまま新開地へ",
-                            ).forEach { (via, label) ->
+                            FreeController.viaButtonLabels(free).forEach { (via, label) ->
                                 OutlinedButton(
                                     onClick = {
                                         val time = TripController.now().second

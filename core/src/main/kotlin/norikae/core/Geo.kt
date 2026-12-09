@@ -20,6 +20,8 @@ data class LatLon(val lat: Double, val lon: Double) {
 
 enum class StationId(val label: String) {
     ARAI("荒井"),
+    /** 荒井の1つ西（姫路寄り）。ここから乗ったら荒井の時刻表を1分ずらして使う */
+    IHO("伊保"),
     AKASHI("山陽明石"),
     SHINKAICHI("新開地"),
     /** 新開地の次の駅（山陽・阪神方面）。ここに近づいたら新開地の乗り過ごし */

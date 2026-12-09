@@ -30,6 +30,19 @@ enum class Origin(val label: String, val station: StationId) {
     AKASHI("山陽明石", StationId.AKASHI),
 }
 
+/**
+ * 自動開始の対象駅。21時以降（平日）に、この駅の範囲（半径300m）を出て15分以内に「乗り物」を検知したら開始する。
+ * [origin] がある駅は時刻表の乗車（荒井・明石の時刻表）、無い駅（三宮）は「どこからでもモード」で始める。
+ * [minutesToOrigin] は、この駅から [origin] の駅まで電車で何分か（伊保→荒井 1分。Yahoo!路線情報 2026-12-09 確認）
+ */
+enum class AutoStartPlace(val label: String, val station: StationId, val origin: Origin?, val minutesToOrigin: Int = 0) {
+    ARAI("荒井", StationId.ARAI, Origin.ARAI),
+    IHO("伊保", StationId.IHO, Origin.ARAI, minutesToOrigin = 1),
+    AKASHI("山陽明石", StationId.AKASHI, Origin.AKASHI),
+    /** 三宮からは地下鉄（谷上）か阪神・阪急（新開地）か分からないので、どこからでもモード（位置と時刻で両方起こす） */
+    SANNOMIYA("三宮", StationId.SANNOMIYA, null),
+}
+
 /** 山陽電車（荒井発・山陽明石発）の1本 */
 data class SanyoTrain(
     val dep: ServiceTime,

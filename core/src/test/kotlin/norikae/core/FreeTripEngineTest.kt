@@ -522,3 +522,105 @@ class FreeTripEngineTest {
         assertTrue(s.ringsOf(RingKind.CHECK).isNotEmpty(), "${s.rings}")
     }
 }
+
+/** 三宮でもう乗っている状態から始めた（自動開始）。地下鉄か阪神・阪急か分からない */
+class FromSannomiyaTest {
+    private val st = loadRealTimetable().stations
+    private fun at(id: StationId) = st.getValue(id)
+    private val engine = FreeTripEngine(StationLocations(st))
+    private val dep = t("22:00")
+
+    private class Run(val engine: FreeTripEngine, var state: FreeState) {
+        val rings = mutableListOf<TripAction.Ring>()
+        fun apply(e: TripEvent) {
+            val tr = engine.reduce(state, e); state = tr.state
+            rings += tr.actions.filterIsInstance<TripAction.Ring>()
+        }
+    }
+
+    private fun started(via: StationId? = null) =
+        Run(engine, engine.start("2026-12-09", dep + 1, via, onBoardAt = StationId.SANNOMIYA, departedAt = dep.minutes).state)
+
+    @Test
+    fun noLocationRingsBothShinkaichiAndTanigamiByTime() {
+        val r = started()
+        assertEquals(FreePhase.FROM_SANNOMIYA_UNKNOWN, r.state.phase)
+        for (m in 1..13) r.apply(TripEvent.AlarmFired(AlarmKind.FREE_TICK, dep + m))
+        // +6 予告（振動）、+7 新開地の本アラーム（音）、+9 谷上の本アラーム（音）、+13 確認
+        val pre = r.rings.first { "予告" in it.message }
+        assertEquals(0, pre.level)
+        assertTrue(r.rings.any { it.level == 1 && "次は新開地" in it.message })
+        assertTrue(r.rings.any { it.level == 1 && "次は終点の谷上" in it.message })
+        assertTrue(r.rings.any { it.kind == RingKind.CHECK })
+        // 歩いた → 確認は止まり、神戸電鉄に乗ったら北鈴蘭台へ（どちらから来たか不明）
+        r.apply(TripEvent.MotionChanged(Motion.WALKING, dep + 14))
+        val before = r.rings.size
+        r.apply(TripEvent.AlarmFired(AlarmKind.FREE_TICK, dep + 15))
+        assertEquals(before, r.rings.size, "歩いたあとも鳴った")
+        r.apply(TripEvent.MotionChanged(Motion.IN_VEHICLE, dep + 17))
+        assertEquals(FreePhase.TO_KITA, r.state.phase)
+        assertEquals(null, r.state.kitaFrom)
+    }
+
+    @Test
+    fun locationNearShinKobeMeansSubway() {
+        val r = started()
+        r.apply(TripEvent.LocationChanged(at(StationId.SHIN_KOBE), dep + 2))
+        assertEquals(FreePhase.TO_TANIGAMI, r.state.phase)
+        assertEquals(dep.minutes + 2 + 7, r.state.expectedArr)
+    }
+
+    @Test
+    fun locationNearKosokuKobeMeansHanshin() {
+        val r = started()
+        r.apply(TripEvent.LocationChanged(at(StationId.KOSOKU_KOBE), dep + 5))
+        assertEquals(FreePhase.TO_SHINKAICHI, r.state.phase)
+        assertTrue(r.state.viaSannomiya)
+        assertEquals(dep.minutes + 8, r.state.expectedArr)
+    }
+
+    @Test
+    fun userTellsWhichTrain() {
+        val r = started()
+        r.apply(TripEvent.UserChoseVia(StationId.TANIGAMI, dep + 1))
+        assertEquals(FreePhase.TO_TANIGAMI, r.state.phase)
+        assertEquals(dep.minutes + 10, r.state.expectedArr)
+    }
+
+    @Test
+    fun startedWithViaGoesStraightToLeg() {
+        assertEquals(FreePhase.TO_SHINKAICHI, started(StationId.SHINKAICHI).state.phase)
+        assertEquals(FreePhase.TO_TANIGAMI, started(StationId.TANIGAMI).state.phase)
+    }
+
+    @Test
+    fun unknownKitaFromDoesNotMisfireAtSuzurandaiButCatchesYamanomachi() {
+        val r = started()
+        r.apply(TripEvent.MotionChanged(Motion.WALKING, dep + 9))
+        r.apply(TripEvent.MotionChanged(Motion.IN_VEHICLE, dep + 11))
+        assertEquals(FreePhase.TO_KITA, r.state.phase)
+        // 新開地から来た：鈴蘭台を通って北鈴蘭台へ（鈴蘭台で乗り過ごし扱いにならない）
+        var m = 20
+        for (p in listOf(LatLon(34.7000, 135.1520), at(StationId.SUZURANDAI), LatLon(34.7310, 135.1490), at(StationId.KITA_SUZURANDAI))) {
+            r.apply(TripEvent.LocationChanged(p, dep + m)); m++
+        }
+        assertTrue(r.rings.none { it.kind == RingKind.OVERSHOT_KITA }, "${r.rings}")
+        assertTrue(r.rings.any { "北鈴蘭台に着きます" in it.message })
+        // 山の街へ → 乗り過ごし
+        for (p in listOf(LatLon(34.7425, 135.1524), at(StationId.YAMANOMACHI), LatLon(34.7480, 135.1540))) {
+            r.apply(TripEvent.LocationChanged(p, dep + m)); m++
+        }
+        assertEquals(FreePhase.OVERSHOT, r.state.phase)
+    }
+}
+
+/** 伊保で乗ったら、荒井の時刻表を1分ずらして使う（伊保→荒井 1分） */
+class IhoBoardingTest {
+    @Test
+    fun ihoBoardingPicksNextAraiTrain() {
+        val planner = RoutePlanner(loadRealTimetable())
+        // 21:30 伊保発 → 21:31 荒井着 → 荒井 21:32発 普通 に合う
+        val route = planner.routeFromBoarding(t("21:30") + AutoStartPlace.IHO.minutesToOrigin, Origin.ARAI)
+        assertEquals("21:32", route!!.sanyo!!.dep.toString())
+    }
+}
