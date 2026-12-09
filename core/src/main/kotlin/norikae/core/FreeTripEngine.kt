@@ -825,6 +825,7 @@ class FreeTripEngine(
         phase = phase, target = target,
         preRung = false, mainRung = false, preAt = null, mainAt = null, minDist = null, beyondCount = 0,
         expectedArr = null, arrivedAt = null, offConfirmedAt = null, returnFromM = null, rings = 0, viaSannomiya = false,
+        secondMainRung = false, finalRung = false,
     )
 
     private fun toKita(s: FreeState, from: StationId?, expectedArr: Int, acts: MutableList<TripAction>): FreeState {
