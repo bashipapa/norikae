@@ -84,7 +84,7 @@ class TripEngineTest {
         assertEquals(Phase.TRANSFERRING, tr.state.phase)
         val kitaAlarms = tr.actions.filterIsInstance<TripAction.Schedule>().single().alarms
         assertEquals("22:42", ServiceTime(tr.state.shintetsuDep).toString()) // 22:30+10分=22:40着 → 乗り換え1分で22:42
-        assertEquals(3, kitaAlarms.size)
+        assertEquals(4, kitaAlarms.size) // 予告・本アラーム・最終・確認
     }
 
     @Test
@@ -294,7 +294,7 @@ class ShinkaichiLocationTest {
         s = engine.reduce(s, TripEvent.AlarmFired(AlarmKind.SHINKAICHI_CHECK, t("17:43"))).state
         val tr = engine.reduce(s, TripEvent.UserTransferring(t("17:44")))
         assertEquals(Phase.TRANSFERRING, tr.state.phase)
-        assertTrue(TripAction.Cancel(setOf(AlarmKind.SHINKAICHI_PRE, AlarmKind.SHINKAICHI_MAIN, AlarmKind.SHINKAICHI_CHECK)) in tr.actions)
+        assertTrue(TripAction.Cancel(setOf(AlarmKind.SHINKAICHI_PRE, AlarmKind.SHINKAICHI_MAIN, AlarmKind.SHINKAICHI_FINAL, AlarmKind.SHINKAICHI_CHECK)) in tr.actions)
     }
 
     @Test
@@ -460,7 +460,7 @@ class WakeEscalationTest {
     @Test
     fun preAlarmRepeatsEveryMinuteUntilMain() {
         var s = started()
-        // 予告 22:46（8分前）→ 22:47〜22:52 に1分おきに起こし直し、22:53 は本アラーム
+        // 予告が 22:46（8分前）に鳴ったとして → 22:47〜22:51 に1分おきに起こし直し、22:52 は本アラーム（2分前）
         var tr = engine.reduce(s, TripEvent.AlarmFired(AlarmKind.SHINKAICHI_PRE, t("22:46")))
         assertEquals(0, tr.actions.filterIsInstance<TripAction.Ring>().single().level, "新開地に着くまでは振動だけ")
         val times = mutableListOf<String>()
@@ -473,7 +473,7 @@ class WakeEscalationTest {
             assertEquals(0, ring.level, "新開地に着くまでの起こし直しは振動だけ")
             assertTrue(ring.message.contains("あと"), ring.message)
         }
-        assertEquals(listOf("22:47", "22:48", "22:49", "22:50", "22:51", "22:52"), times)
+        assertEquals(listOf("22:47", "22:48", "22:49", "22:50", "22:51"), times)
     }
 
     @Test
