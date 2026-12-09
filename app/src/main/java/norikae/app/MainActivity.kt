@@ -147,23 +147,24 @@ class MainActivity : ComponentActivity() {
 
         // 「中止」はアラームをすべて消すので確認する（鳴っているのを止めるだけなら「起きた」）
         if (confirmEnd && trip != null) {
-            // 「中止」の意味は区間ごとに違う（山陽に乗車中なら新開地の分だけ止めて、北鈴蘭台は残す）
+            // 「中止」の意味は区間ごとに違う（山陽に乗車中なら新開地の分だけ止めて、北鈴蘭台は残す）。
+            // 酔っていても間違えないよう、大きい縦並びのボタンにする：上＝音を止める（安全）、真ん中＝区間の操作、下＝やめる
             val kind = TripController.cancelKind(trip)
-            AlertDialog(
-                onDismissRequest = { confirmEnd = false },
-                title = { Text(kind.title) },
-                text = { Text(kind.text + "\n\n鳴っているアラームを止めるだけなら「止める（起きた）」を押してください") },
-                confirmButton = {
-                    TextButton(onClick = { TripController.cancelByUser(ctx); confirmEnd = false; refresh() }) { Text(kind.button) }
+            val action = when (kind) {
+                TripController.CancelKind.PLAN -> BigChoice("予定を取り消す", "出発前のお知らせと全部のアラームが消える", ChoiceKind.DANGER)
+                TripController.CancelKind.SHINKAICHI_ONLY -> BigChoice("新開地の分だけ止める", "乗り換え中にする。北鈴蘭台のアラームは残る", ChoiceKind.WARN)
+                TripController.CancelKind.FULL -> BigChoice("全部止める", "北鈴蘭台のアラームも消える。もう鳴らない", ChoiceKind.DANGER)
+                TripController.CancelKind.WATCH -> BigChoice("北鈴蘭台の時刻アラームを解除", "位置の見張りは残る。過ぎたら鳴る", ChoiceKind.WARN)
+            }
+            BigChoiceDialog(
+                title = kind.title,
+                onDismiss = { confirmEnd = false },
+                stopRinging = {
+                    TripLog.add(ctx, TripLog.Category.USER, "中止の確認で「音を止める（起きた）」を押した")
+                    TripController.handle(ctx, TripEvent.UserAwake(TripController.now().second)); Ringer.stop(ctx); confirmEnd = false; refresh()
                 },
-                dismissButton = {
-                    Row {
-                        TextButton(onClick = {
-                            TripController.handle(ctx, TripEvent.UserAwake(TripController.now().second)); Ringer.stop(ctx); confirmEnd = false; refresh()
-                        }) { Text("止める（起きた）") }
-                        TextButton(onClick = { confirmEnd = false }) { Text("やめる") }
-                    }
-                },
+                action = action,
+                onAction = { TripController.cancelByUser(ctx); confirmEnd = false; refresh() },
             )
         }
 
@@ -394,12 +395,15 @@ class MainActivity : ComponentActivity() {
         val free = Store.freeTrip(ctx)
         var confirmEndFree by remember { mutableStateOf(false) }
         if (confirmEndFree) {
-            AlertDialog(
-                onDismissRequest = { confirmEndFree = false },
-                title = { Text("どこからでもモードを止めますか？") },
-                text = { Text("乗り過ごしの見張りも止まり、以後は何も鳴りません。電車を降りたあとに押してください") },
-                confirmButton = { TextButton(onClick = { FreeController.end(ctx); confirmEndFree = false; refresh() }) { Text("止める") } },
-                dismissButton = { TextButton(onClick = { confirmEndFree = false }) { Text("やめる") } },
+            BigChoiceDialog(
+                title = "どこからでもモードを止めますか？",
+                onDismiss = { confirmEndFree = false },
+                stopRinging = {
+                    TripLog.add(ctx, TripLog.Category.USER, "中止の確認で「音を止める（起きた）」を押した")
+                    FreeController.handle(ctx, TripEvent.UserAwake(TripController.now().second)); Ringer.stop(ctx); confirmEndFree = false; refresh()
+                },
+                action = BigChoice("見張りも止める", "以後は何も鳴らない。電車を降りてから", ChoiceKind.DANGER),
+                onAction = { FreeController.end(ctx); confirmEndFree = false; refresh() },
             )
         }
         Card(
@@ -456,6 +460,52 @@ class MainActivity : ComponentActivity() {
                     }
                     OutlinedButton(onClick = { confirmEndFree = true }) { Text("中止") }
                 }
+            }
+        }
+    }
+
+    private enum class ChoiceKind { WARN, DANGER }
+    private data class BigChoice(val label: String, val sub: String, val kind: ChoiceKind)
+
+    /**
+     * 「中止」の確認。酔っていても間違えないよう、ボタンは大きく縦に3つ：
+     *  1. 音を止める（起きた）：鳴っているときだけ。緑。アラームの予定はそのまま
+     *  2. 区間の操作：橙（一部を止める）か赤（全部止める）
+     *  3. やめる（何もしない）：枠だけ
+     */
+    @Composable
+    private fun BigChoiceDialog(title: String, onDismiss: () -> Unit, stopRinging: () -> Unit, action: BigChoice, onAction: () -> Unit) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (Ringer.ringing) {
+                        BigButton("音を止める（起きた）", "アラームの予定はそのまま", GREEN, Color.White, onClick = stopRinging)
+                    }
+                    BigButton(
+                        action.label, action.sub,
+                        if (action.kind == ChoiceKind.DANGER) RED else AMBER, Color.White, onClick = onAction,
+                    )
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(60.dp)) {
+                        Text("やめる（何もしない）", fontSize = 18.sp)
+                    }
+                }
+            },
+            confirmButton = {},
+        )
+    }
+
+    @Composable
+    private fun BigButton(label: String, sub: String, color: Color, onColor: Color, onClick: () -> Unit) {
+        Button(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth().height(76.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onColor),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, fontSize = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(sub, fontSize = 12.sp, textAlign = TextAlign.Center)
             }
         }
     }
