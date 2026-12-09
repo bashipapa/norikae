@@ -35,7 +35,7 @@ class TripEngineTest {
         val tr = started()
         val schedule = tr.actions.filterIsInstance<TripAction.Schedule>().single()
         assertEquals(
-            listOf("22:18", "22:19", "22:22", "22:43", "22:44", "22:47"),
+            listOf("22:17", "22:18", "22:19", "22:22", "22:42", "22:43", "22:44", "22:47"),
             schedule.alarms.map { it.at.toString() },
         )
     }
@@ -43,8 +43,8 @@ class TripEngineTest {
     @Test
     fun umedaRiskMakesShinkaichiPreAlarmEarlier() {
         val schedule = started(umeda = true).actions.filterIsInstance<TripAction.Schedule>().single()
-        // 2026-12-01 から梅田行きも2分前（以前は8分前）
-        assertEquals("22:18", schedule.alarms.first { it.kind == AlarmKind.SHINKAICHI_PRE }.at.toString())
+        // 梅田行きも同じ3分前（以前は8分前 → 2分前 → 2026-12-09 から3分前）
+        assertEquals("22:17", schedule.alarms.first { it.kind == AlarmKind.SHINKAICHI_PRE }.at.toString())
     }
 
     @Test
@@ -186,7 +186,7 @@ class TripEngineTest {
         val start = engine.start(route, "2026-11-09")
         assertTrue(start.state.taxi)
         val kitaAlarms = start.actions.filterIsInstance<TripAction.Schedule>().single().alarms.filter { !it.kind.isShinkaichi }
-        assertEquals(listOf("24:15", "24:16", "24:19"), kitaAlarms.map { it.at.toString() })
+        assertEquals(listOf("24:14", "24:15", "24:16", "24:19"), kitaAlarms.map { it.at.toString() })
         var s = start.state
         s = engine.reduce(s, TripEvent.MotionChanged(Motion.WALKING, t("24:00"))).state
         // 鈴蘭台止まりに乗っても「電車違い」にはしない
@@ -616,5 +616,61 @@ class OvershootHandoverTest {
         val tr = engine.reduce(s, TripEvent.UserReturning(t("23:40")))
         assertEquals(Phase.DONE, tr.state.phase)
         assertTrue(tr.actions.any { it is TripAction.HandoverToFree })
+    }
+}
+
+
+/** 到着1分前の最終アラーム：「起きた」が無ければサイレン、あれば通常の音（2026-12-09 に降りられなかった対策） */
+class FinalAlarmTest {
+    private val tt = loadRealTimetable()
+    private val engine = TripEngine(RoutePlanner(tt), StationLocations(tt.stations))
+
+    private fun started(): TripState {
+        val sanyo = tt.sanyoAkashi.first { it.dep == t("23:01") } // 明石 23:01 直通特急 → 新開地 23:24着（2026-12-09 の乗車）
+        val train = tt.shintetsu.first { it.dep == t("23:30") }
+        return engine.start(Route(sanyo, sanyo.shinkaichiArr, false, train, train.finalArr!!, Origin.AKASHI), "2026-12-09").state
+    }
+
+    @Test
+    fun scheduleHasThreeStages() {
+        val s = started()
+        assertEquals("23:24", ServiceTime(s.shinkaichiArr!!).toString())
+        val alarms = engine.start(
+            Route(tt.sanyoAkashi.first { it.dep == t("23:01") }, t("23:24"), false, tt.shintetsu.first { it.dep == t("23:30") },
+                tt.shintetsu.first { it.dep == t("23:30") }.finalArr!!, Origin.AKASHI), "2026-12-09",
+        ).actions.filterIsInstance<TripAction.Schedule>().single().alarms
+        assertEquals("23:21", alarms.first { it.kind == AlarmKind.SHINKAICHI_PRE }.at.toString())
+        assertEquals("23:22", alarms.first { it.kind == AlarmKind.SHINKAICHI_MAIN }.at.toString())
+        assertEquals("23:23", alarms.first { it.kind == AlarmKind.SHINKAICHI_FINAL }.at.toString())
+    }
+
+    @Test
+    fun finalIsSirenWhenNotAwake() {
+        var s = started()
+        s = engine.reduce(s, TripEvent.AlarmFired(AlarmKind.SHINKAICHI_PRE, t("23:21"))).state
+        s = engine.reduce(s, TripEvent.AlarmFired(AlarmKind.SHINKAICHI_MAIN, t("23:22"))).state
+        val tr = engine.reduce(s, TripEvent.AlarmFired(AlarmKind.SHINKAICHI_FINAL, t("23:23")))
+        val ring = tr.actions.filterIsInstance<TripAction.Ring>().single()
+        assertEquals(3, ring.level)
+        assertTrue("今すぐ降りて" in ring.message)
+    }
+
+    @Test
+    fun finalIsNormalSoundWhenAwake() {
+        var s = started()
+        s = engine.reduce(s, TripEvent.AlarmFired(AlarmKind.SHINKAICHI_MAIN, t("23:22"))).state
+        s = engine.reduce(s, TripEvent.UserAwake(t("23:22"))).state
+        val tr = engine.reduce(s, TripEvent.AlarmFired(AlarmKind.SHINKAICHI_FINAL, t("23:23")))
+        assertEquals(1, tr.actions.filterIsInstance<TripAction.Ring>().single().level)
+    }
+
+    @Test
+    fun kitaFinalAlsoSiren() {
+        var s = started()
+        s = engine.reduce(s, TripEvent.MotionChanged(Motion.WALKING, t("23:24"))).state
+        s = engine.reduce(s, TripEvent.MotionChanged(Motion.IN_VEHICLE, t("23:30"))).state
+        assertEquals(Phase.RIDING_SHINTETSU, s.phase)
+        val tr = engine.reduce(s, TripEvent.AlarmFired(AlarmKind.KITA_FINAL, ServiceTime(s.kitaArr - 1)))
+        assertEquals(3, tr.actions.filterIsInstance<TripAction.Ring>().single().level)
     }
 }

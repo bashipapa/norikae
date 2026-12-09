@@ -148,9 +148,9 @@ class MainActivity : ComponentActivity() {
             AlertDialog(
                 onDismissRequest = { confirmEnd = false },
                 title = { Text("乗車を中止しますか？") },
-                text = { Text("新開地・北鈴蘭台のアラームがすべて消えます。鳴っているアラームを止めるだけなら、鳴動画面の「起きた（止める）」を押してください（本アラームまで鳴りません）") },
+                text = { Text("時刻のアラーム（予告・本アラーム・最終）を解除します。乗り過ごしの見張り（位置で判定）は残るので、新開地・北鈴蘭台を過ぎたら鳴ります。鳴っているアラームを止めるだけなら、鳴動画面の「起きた（止める）」を押してください") },
                 confirmButton = {
-                    TextButton(onClick = { TripController.end(ctx); confirmEnd = false; refresh() }) { Text("中止する") }
+                    TextButton(onClick = { TripController.end(ctx, keepWatch = true); confirmEnd = false; refresh() }) { Text("中止する（見張りは残す）") }
                 },
                 dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("やめる") } },
             )
@@ -368,6 +368,16 @@ class MainActivity : ComponentActivity() {
     private fun FreeModeCard(refresh: () -> Unit) {
         val ctx = this
         val free = Store.freeTrip(ctx)
+        var confirmEndFree by remember { mutableStateOf(false) }
+        if (confirmEndFree) {
+            AlertDialog(
+                onDismissRequest = { confirmEndFree = false },
+                title = { Text("どこからでもモードを止めますか？") },
+                text = { Text("乗り過ごしの見張りも止まり、以後は何も鳴りません。電車を降りたあとに押してください") },
+                confirmButton = { TextButton(onClick = { FreeController.end(ctx); confirmEndFree = false; refresh() }) { Text("止める") } },
+                dismissButton = { TextButton(onClick = { confirmEndFree = false }) { Text("やめる") } },
+            )
+        }
         Card(
             colors = if (free != null) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             else CardDefaults.cardColors(),
@@ -420,7 +430,7 @@ class MainActivity : ComponentActivity() {
                             FreeController.handle(ctx, TripEvent.UserTransferring(TripController.now().second)); refresh()
                         }) { Text(label) }
                     }
-                    OutlinedButton(onClick = { FreeController.end(ctx); refresh() }) { Text("中止") }
+                    OutlinedButton(onClick = { confirmEndFree = true }) { Text("中止") }
                 }
             }
         }

@@ -137,8 +137,8 @@ class TripEngine(
     private val settings: AlarmSettings = AlarmSettings(),
 ) {
     private companion object {
-        val SHINKAICHI_KINDS = setOf(AlarmKind.SHINKAICHI_PRE, AlarmKind.SHINKAICHI_MAIN, AlarmKind.SHINKAICHI_CHECK)
-        val KITA_KINDS = setOf(AlarmKind.KITA_PRE, AlarmKind.KITA_MAIN, AlarmKind.KITA_CHECK)
+        val SHINKAICHI_KINDS = setOf(AlarmKind.SHINKAICHI_PRE, AlarmKind.SHINKAICHI_MAIN, AlarmKind.SHINKAICHI_FINAL, AlarmKind.SHINKAICHI_CHECK)
+        val KITA_KINDS = setOf(AlarmKind.KITA_PRE, AlarmKind.KITA_MAIN, AlarmKind.KITA_FINAL, AlarmKind.KITA_CHECK)
 
         const val SHINKAICHI_RADIUS_M = 700.0
         /** この半径以内なら「その駅にいる」 */
@@ -421,10 +421,10 @@ class TripEngine(
     // ---- 予約したアラームの時刻になった ----
 
     private fun onAlarm(state: TripState, e: TripEvent.AlarmFired): Transition = when (e.kind) {
-        AlarmKind.SHINKAICHI_PRE, AlarmKind.SHINKAICHI_MAIN, AlarmKind.WAKE_REPEAT_SHINKAICHI ->
+        AlarmKind.SHINKAICHI_PRE, AlarmKind.SHINKAICHI_MAIN, AlarmKind.SHINKAICHI_FINAL, AlarmKind.WAKE_REPEAT_SHINKAICHI ->
             if (state.phase == Phase.RIDING_SANYO) ring(state, e.kind, e.at) else Transition(state, emptyList())
 
-        AlarmKind.KITA_PRE, AlarmKind.KITA_MAIN, AlarmKind.WAKE_REPEAT_KITA ->
+        AlarmKind.KITA_PRE, AlarmKind.KITA_MAIN, AlarmKind.KITA_FINAL, AlarmKind.WAKE_REPEAT_KITA ->
             if (state.phase == Phase.RIDING_SHINTETSU || state.phase == Phase.TRANSFERRING ||
                 state.phase == Phase.OVERSHOT_SHINKAICHI
             ) {
@@ -461,7 +461,8 @@ class TripEngine(
 
     private fun ring(state: TripState, kind: AlarmKind, at: ServiceTime): Transition {
         val shinkaichi = kind == AlarmKind.SHINKAICHI_PRE || kind == AlarmKind.SHINKAICHI_MAIN ||
-            kind == AlarmKind.WAKE_REPEAT_SHINKAICHI
+            kind == AlarmKind.SHINKAICHI_FINAL || kind == AlarmKind.WAKE_REPEAT_SHINKAICHI
+        val isFinal = kind == AlarmKind.SHINKAICHI_FINAL || kind == AlarmKind.KITA_FINAL
         val arr = if (shinkaichi) state.shinkaichiArr else state.kitaArr
         val awake = awakeFor(state, arr)
         val isRepeat = kind == AlarmKind.WAKE_REPEAT_SHINKAICHI || kind == AlarmKind.WAKE_REPEAT_KITA
@@ -490,10 +491,17 @@ class TripEngine(
                 else -> "予告：北鈴蘭台 ${arrText}着（あと${left}分）。起きてください。$silence"
             }
             AlarmKind.KITA_MAIN -> if (state.taxi) "次は終点の鈴蘭台。降りてください" else "次は北鈴蘭台。降りてください"
+            AlarmKind.SHINKAICHI_FINAL -> "新開地に着きます！今すぐ降りてください" + if (awake) "" else "（起きていないようなのでサイレンで鳴らしています）"
+            AlarmKind.KITA_FINAL -> "${if (state.taxi) "終点の鈴蘭台" else "北鈴蘭台"}に着きます！今すぐ降りてください" + if (awake) "" else "（起きていないようなのでサイレンで鳴らしています）"
             else -> ""
         }
-        // 新開地の予告・起こし直しは振動だけ。新開地の本アラームと北鈴蘭台は音あり（音量最大・強い振動）
-        val level = if (shinkaichi && kind != AlarmKind.SHINKAICHI_MAIN) VIBRATE_ONLY else 1
+        // 新開地の予告・起こし直しは振動だけ。本アラームは音あり（音量最大・強い振動）。
+        // 最終（1分前）は、予告以降に「起きた」が無ければサイレン（音で起きられなかった 2026-12-09 の対策）
+        val level = when {
+            isFinal -> if (awake) 1 else SIREN_LEVEL
+            shinkaichi && kind != AlarmKind.SHINKAICHI_MAIN -> VIBRATE_ONLY
+            else -> 1
+        }
         val actions = mutableListOf<TripAction>(TripAction.Ring(RingKind.WAKE, message, level))
         // 予告・起こし直しのあと、本アラームの1分前まで1分おきに起こし直す（「起きた」を押せば止まる）
         val repeatKind = if (shinkaichi) AlarmKind.WAKE_REPEAT_SHINKAICHI else AlarmKind.WAKE_REPEAT_KITA

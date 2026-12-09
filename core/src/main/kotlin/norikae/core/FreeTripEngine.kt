@@ -194,6 +194,11 @@ class FreeTripEngine(
             val note = if (via == null) "地下鉄（谷上）か阪神・阪急（新開地）かは位置で判断します。位置が無ければ新開地（約8分後）と谷上（約10分後）の両方で起こします" else viaLabel(via)
             return FreeTransition(s, listOf(TripAction.Notify("どこからでもモード（三宮から乗車）：$note")))
         }
+        if (onBoardAt == StationId.SHINKAICHI) {
+            // 神戸電鉄にもう乗っている（時刻表の乗車を中止したあとの見張り）：北鈴蘭台の区間から始める
+            val s = newLeg(state, StationId.KITA_SUZURANDAI, FreePhase.TO_KITA).copy(kitaFrom = StationId.SHINKAICHI)
+            return FreeTransition(s, listOf(TripAction.Notify("どこからでもモード（神戸電鉄に乗車中）：北鈴蘭台の手前で起こします")))
+        }
         return FreeTransition(state, listOf(TripAction.Notify("どこからでもモード：${viaLabel(via)}。近づいたら起こします")))
     }
 

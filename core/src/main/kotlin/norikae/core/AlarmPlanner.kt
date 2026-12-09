@@ -20,23 +20,33 @@ enum class AlarmKind {
     /** 北鈴蘭台の予告のあと「起きた」が押されるまで、1分おきに起こし直す */
     WAKE_REPEAT_KITA,
     /** どこからでもモード：1分後に見直す（起こし直し・乗り過ごし警報の繰り返し・位置が取れないときの時刻での起こし） */
-    FREE_TICK;
+    FREE_TICK,
+    /** 新開地 到着1分前の最終アラーム。本アラームのあと「起きた」が無ければサイレン（2026-12-09 に降りられなかった対策） */
+    SHINKAICHI_FINAL,
+    /** 北鈴蘭台 到着1分前の最終アラーム（同上） */
+    KITA_FINAL;
 
     val isCheck: Boolean get() = this == SHINKAICHI_CHECK || this == KITA_CHECK
-    val isShinkaichi: Boolean get() = this == SHINKAICHI_PRE || this == SHINKAICHI_MAIN || this == SHINKAICHI_CHECK
+    val isShinkaichi: Boolean get() = this == SHINKAICHI_PRE || this == SHINKAICHI_MAIN || this == SHINKAICHI_CHECK || this == SHINKAICHI_FINAL
 }
 
 data class PlannedAlarm(val kind: AlarmKind, val at: ServiceTime, val message: String)
 
 data class AlarmSettings(
-    /** 新開地の予告: 到着の何分前か（2026-12-01「2分前で十分」） */
-    val shinkaichiPreMinutes: Int = 2,
-    /** 直通特急など梅田まで行く列車のときの新開地予告（以前は8分前。早すぎるとの声で2分前に） */
-    val shinkaichiPreMinutesUmedaRisk: Int = 2,
+    /**
+     * 新開地の予告（振動）: 到着の何分前か。
+     * 2026-12-01 に「2分前で十分」で 2 にしたが、12-09 に音が鳴ってから起きて動くまで約2分かかり降りられなかったので、
+     * 予告3分前（振動）→ 本アラーム2分前（音）→ 最終1分前（起きていなければサイレン）に段階を増やした
+     */
+    val shinkaichiPreMinutes: Int = 3,
+    /** 直通特急など梅田まで行く列車のときの新開地予告（同じ3分前。以前は8分前） */
+    val shinkaichiPreMinutesUmedaRisk: Int = 3,
     /** 北鈴蘭台の予告 */
-    val kitaPreMinutes: Int = 2,
-    /** 本アラーム: 到着の何分前か */
-    val mainMinutes: Int = 1,
+    val kitaPreMinutes: Int = 3,
+    /** 本アラーム（音）: 到着の何分前か */
+    val mainMinutes: Int = 2,
+    /** 最終アラーム: 到着の何分前か。本アラーム以降に「起きた」が無ければサイレン */
+    val finalMinutes: Int = 1,
     /** 到着から何分後に「降りたか」を確認するか */
     val checkAfterMinutes: Int = 2,
     /** 乗り過ごし警報を何回まで繰り返すか（1分おき）。既定は上限なし＝電車に乗っている限り鳴らし続ける */
@@ -59,6 +69,7 @@ object AlarmPlanner {
             alarms += PlannedAlarm(AlarmKind.SHINKAICHI_PRE, arr - pre, "まもなく新開地。起きてください$warn")
             val hurry = if (route.tightTransfer) "乗り換え${route.waitAtShinkaichi}分、走って！" else ""
             alarms += PlannedAlarm(AlarmKind.SHINKAICHI_MAIN, arr - settings.mainMinutes, "次は新開地。${hurry}降りて神戸電鉄 ${route.shintetsu.dep} ${route.shintetsu.dest}行きに乗り換え")
+            alarms += PlannedAlarm(AlarmKind.SHINKAICHI_FINAL, arr - settings.finalMinutes, "新開地に着きます！今すぐ降りてください")
             alarms += PlannedAlarm(AlarmKind.SHINKAICHI_CHECK, arr + settings.checkAfterMinutes, "")
         }
         alarms += kitaAlarms(route.shintetsu, settings)
@@ -72,6 +83,7 @@ object AlarmPlanner {
             return listOf(
                 PlannedAlarm(AlarmKind.KITA_PRE, arr - settings.kitaPreMinutes, "まもなく終点の鈴蘭台。起きてください（鈴蘭台からタクシー）"),
                 PlannedAlarm(AlarmKind.KITA_MAIN, arr - settings.mainMinutes, "次は終点の鈴蘭台。降りてください"),
+                PlannedAlarm(AlarmKind.KITA_FINAL, arr - settings.finalMinutes, "終点の鈴蘭台に着きます！今すぐ降りてください"),
                 PlannedAlarm(AlarmKind.KITA_CHECK, arr + settings.checkAfterMinutes, ""),
             )
         }
@@ -79,6 +91,7 @@ object AlarmPlanner {
         return listOf(
             PlannedAlarm(AlarmKind.KITA_PRE, arr - settings.kitaPreMinutes, "${transfer}まもなく北鈴蘭台。起きてください"),
             PlannedAlarm(AlarmKind.KITA_MAIN, arr - settings.mainMinutes, "次は北鈴蘭台。降りてください"),
+            PlannedAlarm(AlarmKind.KITA_FINAL, arr - settings.finalMinutes, "北鈴蘭台に着きます！今すぐ降りてください"),
             PlannedAlarm(AlarmKind.KITA_CHECK, arr + settings.checkAfterMinutes, ""),
         )
     }

@@ -11,6 +11,7 @@ import norikae.core.Phase
 import norikae.core.Route
 import norikae.core.SanyoTrain
 import norikae.core.ServiceTime
+import norikae.core.StationId
 import norikae.core.RoutePlanner
 import norikae.core.Transition
 import norikae.core.TripAction
@@ -128,6 +129,8 @@ object TripController {
         AlarmKind.WAKE_REPEAT_SHINKAICHI -> "新開地の起こし直し"
         AlarmKind.WAKE_REPEAT_KITA -> "北鈴蘭台の起こし直し"
         AlarmKind.FREE_TICK -> "どこからでもモードの見直し"
+        AlarmKind.SHINKAICHI_FINAL -> "新開地の最終アラーム"
+        AlarmKind.KITA_FINAL -> "北鈴蘭台の最終アラーム"
         AlarmKind.SHINKAICHI_PRE -> "新開地の予告"
         AlarmKind.SHINKAICHI_MAIN -> "新開地の本アラーム"
         AlarmKind.SHINKAICHI_CHECK -> "新開地で降りたかの確認"
@@ -200,12 +203,26 @@ object TripController {
         }
     }
 
-    fun end(ctx: Context) {
-        val state = Store.trip(ctx)
-        if (state != null) {
-            TripLog.add(ctx, TripLog.Category.USER, "乗車を終了（中止）")
-            apply(ctx, Transition(state, listOf(TripAction.StopRinging, TripAction.End)), before = state)
-        }
+    /**
+     * 乗車を終える。[keepWatch] が true（画面の「中止」）で乗車中なら、時刻のアラームだけ解除して
+     * 乗り過ごしの見張り（どこからでもモード・位置で判定）は残す。2026-12-09 に新開地到着時に寝ぼけて「中止」を押し、
+     * そのあと1時間以上乗り続けても何も鳴らなかった対策
+     */
+    fun end(ctx: Context, keepWatch: Boolean = false) {
+        val state = Store.trip(ctx) ?: return
+        TripLog.add(ctx, TripLog.Category.USER, "乗車を終了（中止）：${Notifier.phaseLabel(state)}")
+        apply(ctx, Transition(state, listOf(TripAction.StopRinging, TripAction.End)), before = state)
+        if (!keepWatch || state.phase == Phase.PLANNED || state.phase == Phase.DONE) return
+        val onShintetsu = state.phase == Phase.RIDING_SHINTETSU || state.phase == Phase.OVERSHOT_KITA
+        FreeController.start(
+            ctx,
+            via = StationId.SHINKAICHI,
+            how = "中止後の見張り",
+            onBoardAt = if (onShintetsu) StationId.SHINKAICHI else null,
+            intro = "時刻のアラームを解除しました。乗り過ごしの見張り（位置）は続けます：" +
+                (if (onShintetsu) "北鈴蘭台を過ぎたら鳴ります" else "新開地を過ぎたら鳴ります") +
+                "。完全に止めるには、画面の「どこからでもモード」の中止を押してください",
+        )
     }
 
     private fun apply(ctx: Context, transition: Transition, before: TripState?) {
