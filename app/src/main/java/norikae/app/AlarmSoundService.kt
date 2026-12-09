@@ -46,6 +46,7 @@ class AlarmSoundService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(autoStop)
         AlarmPlayer.stop(this)
+        Ringer.onSoundServiceStopped()
         super.onDestroy()
     }
 }

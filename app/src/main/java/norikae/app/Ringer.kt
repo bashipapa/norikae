@@ -83,7 +83,12 @@ object Ringer {
     /**
      * 鳴らす。[level] 1=アラーム音、2以上=サイレン。どれもアラーム音量を最大にし、強い振動を続ける。
      */
+    /** いま鳴っているか（トップ画面に「止める」ボタンを出すため） */
+    @Volatile var ringing: Boolean = false
+        private set
+
     fun ring(ctx: Context, kind: RingKind, message: String, level: Int = 1) {
+        ringing = true
         val intent = Intent(ctx, AlarmSoundService::class.java)
             .putExtra(AlarmSoundService.EXTRA_KIND, kind.name)
             .putExtra(AlarmSoundService.EXTRA_MESSAGE, message)
@@ -98,10 +103,14 @@ object Ringer {
     }
 
     fun stop(ctx: Context) {
+        ringing = false
         ctx.stopService(Intent(ctx, AlarmSoundService::class.java))
         AlarmPlayer.stop(ctx)
         ctx.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
+
+    /** 鳴動用の常駐処理が止まった（5分の自動停止など） */
+    fun onSoundServiceStopped() { ringing = false }
 }
 
 /** 鳴らさない通知（案内・乗車中の常駐表示） */

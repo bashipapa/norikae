@@ -203,6 +203,52 @@ object TripController {
         }
     }
 
+    /** 「中止」を押したときの振る舞い（区間ごとに違う）。画面の確認ダイアログの文言にも使う */
+    enum class CancelKind(val title: String, val text: String, val button: String) {
+        PLAN("予定を取り消しますか？", "出発前のお知らせと、新開地・北鈴蘭台のアラームが消えます", "取り消す"),
+        SHINKAICHI_ONLY(
+            "新開地のアラームを止めますか？",
+            "新開地の予告・本アラーム・最終を止めて「乗り換え中」にします。北鈴蘭台のアラームは残ります。" +
+                "帰るのをやめるときは、乗り換え中の状態でもう一度「中止」を押してください",
+            "新開地の分だけ止める",
+        ),
+        FULL("乗車を中止しますか？", "北鈴蘭台のアラームも消え、以後は何も鳴りません（神戸電鉄に乗らないとき）", "全部止める"),
+        WATCH(
+            "北鈴蘭台のアラームを解除しますか？",
+            "時刻のアラーム（予告・本アラーム・最終）を解除します。位置による乗り過ごしの見張りは残るので、北鈴蘭台を過ぎたら鳴ります",
+            "解除する（見張りは残す）",
+        ),
+    }
+
+    fun cancelKind(state: TripState): CancelKind = when (state.phase) {
+        Phase.PLANNED -> CancelKind.PLAN
+        Phase.RIDING_SANYO, Phase.OVERSHOT_SHINKAICHI -> CancelKind.SHINKAICHI_ONLY
+        Phase.TRANSFERRING -> CancelKind.FULL
+        Phase.RIDING_SHINTETSU, Phase.OVERSHOT_KITA, Phase.DONE -> CancelKind.WATCH
+    }
+
+    /**
+     * 画面の「中止」。2026-12-09 に新開地で鳴っているのを止めようと「中止」を押し、北鈴蘭台のアラームまで消えて
+     * 寝過ごした対策：山陽に乗車中なら新開地の分だけ止めて乗り換え中にする（北鈴蘭台は残す）。
+     */
+    @Synchronized
+    fun cancelByUser(ctx: Context): CancelKind? {
+        val state = Store.trip(ctx) ?: return null
+        val kind = cancelKind(state)
+        TripLog.add(ctx, TripLog.Category.USER, "「中止」を押した（${Notifier.phaseLabel(state)}）→ ${kind.button}")
+        when (kind) {
+            CancelKind.SHINKAICHI_ONLY -> {
+                Ringer.stop(ctx)
+                handle(ctx, TripEvent.UserAwake(now().second))
+                handle(ctx, TripEvent.UserTransferring(now().second))
+                Store.trip(ctx)?.let { Notifier.info(ctx, "新開地のアラームを止めました。北鈴蘭台のアラームは残っています（予告 ${ServiceTime(it.kitaArr - settings.kitaPreMinutes)}）") }
+            }
+            CancelKind.PLAN, CancelKind.FULL -> end(ctx)
+            CancelKind.WATCH -> end(ctx, keepWatch = true)
+        }
+        return kind
+    }
+
     /**
      * 乗車を終える。[keepWatch] が true（画面の「中止」）で乗車中なら、時刻のアラームだけ解除して
      * 乗り過ごしの見張り（どこからでもモード・位置で判定）は残す。2026-12-09 に新開地到着時に寝ぼけて「中止」を押し、

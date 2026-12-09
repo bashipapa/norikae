@@ -510,6 +510,34 @@ class FreeTripEngineTest {
         assertEquals(FreePhase.DONE, s.state.phase)
     }
 
+    /** 北鈴蘭台：本アラームのあと「起きた」が無いまま着いたらサイレン。押してあれば鳴らない */
+    @Test
+    fun kitaFinalSirenWhenNotAwake() {
+        val s = Sim(via = StationId.SHINKAICHI)
+        s.ride(path(at(StationId.SANNOMIYA), at(StationId.SHINKAICHI), stepM = 500.0))
+        s.gotOff()
+        s.ride(path(at(StationId.SHINKAICHI), at(StationId.MINATOGAWA), nagata, hiyodorigoe, at(StationId.SUZURANDAI), stepM = 700.0))
+        s.rings.clear()
+        s.ride(path(at(StationId.SUZURANDAI), at(StationId.KITA_SUZURANDAI), stepM = 300.0))
+        s.loc(at(StationId.KITA_SUZURANDAI)); s.minute(); s.loc(at(StationId.KITA_SUZURANDAI))
+        assertTrue(s.rings.any { "北鈴蘭台に着きます" in it.message && it.level == 1 }, "${s.rings}")
+        assertTrue(s.rings.any { it.level == 3 && "サイレン" in it.message }, "最終のサイレンがない: ${s.rings}")
+    }
+
+    @Test
+    fun kitaNoFinalSirenWhenAwake() {
+        val s = Sim(via = StationId.SHINKAICHI)
+        s.ride(path(at(StationId.SANNOMIYA), at(StationId.SHINKAICHI), stepM = 500.0))
+        s.gotOff()
+        s.ride(path(at(StationId.SHINKAICHI), at(StationId.MINATOGAWA), nagata, hiyodorigoe, at(StationId.SUZURANDAI), stepM = 700.0))
+        s.rings.clear()
+        s.ride(path(at(StationId.SUZURANDAI), at(StationId.KITA_SUZURANDAI), stepM = 300.0).dropLast(1))
+        assertTrue(s.rings.any { "北鈴蘭台に着きます" in it.message })
+        s.awake()
+        s.loc(at(StationId.KITA_SUZURANDAI)); s.minute(); s.loc(at(StationId.KITA_SUZURANDAI))
+        assertTrue(s.rings.none { it.level == 3 }, "${s.rings}")
+    }
+
     @Test
     fun kitaNoWalkingRingsCheck() {
         val s = Sim(via = StationId.SHINKAICHI)

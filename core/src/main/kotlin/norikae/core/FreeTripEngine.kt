@@ -75,6 +75,8 @@ data class FreeState(
     val offAtSannomiya: Boolean = false,
     /** 三宮から乗ったとき（路線不明）、谷上向けの2回目の本アラームを鳴らした */
     val secondMainRung: Boolean = false,
+    /** 本アラームのあと「起きた」が無いまま駅に着いた → 最終（サイレン）を鳴らした */
+    val finalRung: Boolean = false,
     /** 乗り換えで歩いたあと、乗り物に乗った時刻 */
     val boardedAt: Int? = null,
     /** 乗り過ごしのあと降りて戻るとき、降りた場所から駅までの距離。戻りの本アラームはこれより近づいてから */
@@ -581,6 +583,15 @@ class FreeTripEngine(
             val arrived = (d != null && d <= AT_M) ||
                 (s.expectedArr != null && t.minutes >= s.expectedArr && (d == null || d <= GONE_M))
             if (arrived) s = s.copy(arrivedAt = t.minutes)
+        }
+        // 最終：本アラームのあと「起きた」が無いまま着いた（または着く1分前）→ サイレン（2026-12-09 に北鈴蘭台で降りられなかった対策）
+        val awakeSinceMain = s.awakeAt != null && s.mainAt != null && s.awakeAt >= s.mainAt
+        val almost = s.arrivedAt != null || (s.expectedArr != null && t.minutes >= s.expectedArr - 1)
+        if (s.mainRung && !s.finalRung && !awakeSinceMain && almost && t.minutes > (s.mainAt ?: t.minutes) &&
+            (s.lastRingAt ?: -1) < t.minutes && !offConfirmed(s)
+        ) {
+            acts += TripAction.Ring(RingKind.WAKE, "${target.label}に着きます！今すぐ降りてください（起きていないようなのでサイレンで鳴らしています）", SIREN_LEVEL)
+            s = s.copy(finalRung = true, lastRingAt = t.minutes)
         }
         // 着く前に、一番近づいた距離から離れていっている → 反対方向の電車かもしれない
         if (s.arrivedAt == null && d != null && prev != null && s.minDist != null && d >= s.minDist + RECEDE_M &&

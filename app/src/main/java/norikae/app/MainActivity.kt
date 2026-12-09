@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -144,15 +146,24 @@ class MainActivity : ComponentActivity() {
         var confirmEnd by remember { mutableStateOf(false) }
 
         // 「中止」はアラームをすべて消すので確認する（鳴っているのを止めるだけなら「起きた」）
-        if (confirmEnd) {
+        if (confirmEnd && trip != null) {
+            // 「中止」の意味は区間ごとに違う（山陽に乗車中なら新開地の分だけ止めて、北鈴蘭台は残す）
+            val kind = TripController.cancelKind(trip)
             AlertDialog(
                 onDismissRequest = { confirmEnd = false },
-                title = { Text("乗車を中止しますか？") },
-                text = { Text("時刻のアラーム（予告・本アラーム・最終）を解除します。乗り過ごしの見張り（位置で判定）は残るので、新開地・北鈴蘭台を過ぎたら鳴ります。鳴っているアラームを止めるだけなら、鳴動画面の「起きた（止める）」を押してください") },
+                title = { Text(kind.title) },
+                text = { Text(kind.text + "\n\n鳴っているアラームを止めるだけなら「止める（起きた）」を押してください") },
                 confirmButton = {
-                    TextButton(onClick = { TripController.end(ctx, keepWatch = true); confirmEnd = false; refresh() }) { Text("中止する（見張りは残す）") }
+                    TextButton(onClick = { TripController.cancelByUser(ctx); confirmEnd = false; refresh() }) { Text(kind.button) }
                 },
-                dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("やめる") } },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = {
+                            TripController.handle(ctx, TripEvent.UserAwake(TripController.now().second)); Ringer.stop(ctx); confirmEnd = false; refresh()
+                        }) { Text("止める（起きた）") }
+                        TextButton(onClick = { confirmEnd = false }) { Text("やめる") }
+                    }
+                },
             )
         }
 
@@ -232,6 +243,19 @@ class MainActivity : ComponentActivity() {
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
                             )
+                            // 鳴っている間は、止めるボタンを一番上に大きく出す（「中止」を押さなくて済むように）
+                            if (Ringer.ringing) {
+                                Button(
+                                    onClick = {
+                                        TripLog.add(ctx, TripLog.Category.USER, "トップ画面の「止める（起きた）」を押した")
+                                        TripController.handle(ctx, TripEvent.UserAwake(TripController.now().second))
+                                        Ringer.stop(ctx)
+                                        refresh()
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(64.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = RED),
+                                ) { Text("鳴っているアラームを止める（起きた）", fontSize = 18.sp) }
+                            }
                             if (trip.phase == Phase.PLANNED) {
                                 trip.sanyoDep?.let { dep ->
                                     Text("出発の15分前（${ServiceTime(dep - 15)}）に「帰る時間です」とお知らせします", fontSize = 13.sp)
