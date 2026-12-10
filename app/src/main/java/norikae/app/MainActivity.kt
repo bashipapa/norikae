@@ -152,7 +152,8 @@ class MainActivity : ComponentActivity() {
             val kind = TripController.cancelKind(trip)
             val action = when (kind) {
                 TripController.CancelKind.PLAN -> BigChoice("予定を取り消す", "出発前のお知らせと全部のアラームが消える", ChoiceKind.DANGER)
-                TripController.CancelKind.SHINKAICHI_ONLY -> BigChoice("新開地の分だけ止める", "乗り換え中にする。北鈴蘭台のアラームは残る", ChoiceKind.WARN)
+                // 乗車中の欄の「新開地で乗り換え中」と同じ動き。同じ名前にして迷わないようにする
+                TripController.CancelKind.SHINKAICHI_ONLY -> BigChoice("新開地で降りた（乗り換え中にする）", "新開地の警報だけ止める。北鈴蘭台のアラームは残る", ChoiceKind.WARN)
                 TripController.CancelKind.FULL -> BigChoice("全部止める", "北鈴蘭台のアラームも消える。もう鳴らない", ChoiceKind.DANGER)
                 TripController.CancelKind.WATCH -> BigChoice("北鈴蘭台の時刻アラームを解除", "位置の見張りは残る。過ぎたら鳴る", ChoiceKind.WARN)
             }
