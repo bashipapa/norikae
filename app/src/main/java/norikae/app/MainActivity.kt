@@ -234,6 +234,9 @@ class MainActivity : ComponentActivity() {
                             fontSize = 13.sp,
                         )
                     }
+                    if (Store.testIgnoreTime(ctx)) {
+                        Text("テスト中：時間帯・曜日の条件を無視しています（設定で戻せます）", color = AMBER, fontSize = 13.sp)
+                    }
                     Store.standbyPlace(ctx)?.let { place ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("待機中：${place.label}駅の近く。電車に乗ったら自動でアラームを入れます", color = GREEN, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -627,6 +630,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 item { AlarmTestCard() }
+                item { TestModeCard(onChanged = refresh) }
                 item { SettingsCard(onChanged = refresh) }
                 item { Spacer(Modifier.padding(bottom = 24.dp)) }
             }
@@ -881,6 +885,39 @@ class MainActivity : ComponentActivity() {
     }
 
     @OptIn(ExperimentalLayoutApi::class)
+    /** 酔っていないときに待機・自動開始を試すための切り替え */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun TestModeCard(onChanged: () -> Unit) {
+        val ctx = this
+        val on = Store.testIgnoreTime(ctx)
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("テスト（酔っていないときの確認用）", fontWeight = FontWeight.Bold)
+                Text("待機と自動開始は本来「平日の21時以降」だけ動きます。試すときはこれをオンにすると、昼間や土日でも動きます。試し終わったら必ずオフに", fontSize = 12.sp)
+                FilterChip(
+                    selected = on,
+                    onClick = { Store.setTestIgnoreTime(ctx, !on); TripLog.add(ctx, TripLog.Category.USER, "テスト用：時間帯・曜日の条件を" + if (!on) "無視する（オン）" else "もとに戻す（オフ）"); onChanged() },
+                    label = { Text(if (on) "時間帯・曜日の条件を無視中（テスト）" else "時間帯・曜日の条件を無視する") },
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        if (Standby.isActive(ctx)) { Standby.stop(ctx, "設定の「待機をやめる」"); toast("待機をやめました") }
+                        else { Standby.checkAndStart(ctx, "設定の「今すぐ待機を確認」"); toast("位置を確認しています。駅の500m以内なら待機が始まります（乗車ログに結果が出ます）") }
+                        onChanged()
+                    }) { Text(if (Standby.isActive(ctx)) "待機をやめる" else "今すぐ待機を確認") }
+                    OutlinedButton(onClick = { Sensing.registerAll(ctx); toast("ジオフェンスと動きの判定を登録し直しました") }) { Text("判定を登録し直す") }
+                }
+                Text(
+                    "待機中：" + (Store.standbyPlace(ctx)?.let { "${it.label}駅の近く" } ?: "なし") +
+                        "｜位置の許可：" + (if (Sensing.has(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) "常に" else if (Sensing.has(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) "使用中のみ" else "なし") +
+                        "｜身体活動：" + (if (Sensing.has(ctx, Manifest.permission.ACTIVITY_RECOGNITION)) "許可" else "なし"),
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
+
     @Composable
     private fun AlarmTestCard() {
         val ctx = this

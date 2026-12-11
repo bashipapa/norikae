@@ -67,8 +67,10 @@ object Standby {
     /** 今、待機を始めてよいか（平日・21時以降・深夜1時半前・乗車中でない） */
     fun allowedNow(ctx: Context): Boolean {
         val (date, time) = TripController.now()
-        if (!Store.isServiceDay(ctx, date)) return false
-        if (!DrinkingModeRule().isDrinkingTime(time) || time.minutes >= END_MINUTES) return false
+        if (!Store.testIgnoreTime(ctx)) {
+            if (!Store.isServiceDay(ctx, date)) return false
+            if (!DrinkingModeRule().isDrinkingTime(time) || time.minutes >= END_MINUTES) return false
+        }
         return !TripController.isActive(ctx) && !FreeController.isActive(ctx)
     }
 

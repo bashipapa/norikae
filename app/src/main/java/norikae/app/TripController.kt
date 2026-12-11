@@ -170,10 +170,12 @@ object TripController {
             return
         }
         // 乗車中でないときは、21時以降の「乗り物」だけ記録する（自動開始しなかった理由を残す）
-        val rule = AutoStartRule()
+        val test = Store.testIgnoreTime(ctx)
+        // テスト中は時間帯の条件を外す（21時より前でも動く）
+        val rule = if (test) AutoStartRule(drinking = norikae.core.DrinkingModeRule(startHour = 0)) else AutoStartRule()
         val log = motion == Motion.IN_VEHICLE && rule.drinking.isDrinkingTime(time)
-        // 平日専用：土日と「今日は休み」の日は自動開始しない
-        if (!Store.isServiceDay(ctx, date)) {
+        // 平日専用：土日と「今日は休み」の日は自動開始しない（テスト中は除く）
+        if (!test && !Store.isServiceDay(ctx, date)) {
             if (log) TripLog.add(ctx, TripLog.Category.AUTO, "乗り物を検知。自動開始しない：土日または「今日は休み」")
             return
         }
