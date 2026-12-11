@@ -884,7 +884,6 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    @OptIn(ExperimentalLayoutApi::class)
     /** 酔っていないときに待機・自動開始を試すための切り替え */
     @OptIn(ExperimentalLayoutApi::class)
     @Composable
@@ -918,6 +917,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     private fun AlarmTestCard() {
         val ctx = this
