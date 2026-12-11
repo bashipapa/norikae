@@ -46,6 +46,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -913,8 +914,63 @@ class MainActivity : ComponentActivity() {
                         "｜身体活動：" + (if (Sensing.has(ctx, Manifest.permission.ACTIVITY_RECOGNITION)) "許可" else "なし"),
                     fontSize = 12.sp,
                 )
+                TestChecklist(onChanged)
             }
         }
+    }
+
+    private data class TestItem(val id: String, val group: String, val title: String, val how: String, val action: Pair<String, () -> Unit>? = null)
+
+    /** テストの確認リスト。確認できた項目にチェックを付ける（端末に保存） */
+    @Composable
+    private fun TestChecklist(onChanged: () -> Unit) {
+        val ctx = this
+        val checks = Store.testChecks(ctx)
+        val items = listOf(
+            TestItem("alarm_now", "A. 家で", "音と振動が出る", "「鳴らす」→ 最大音量のアラーム音と強い振動。「起きた（止める）」で止まり、音量が元に戻る",
+                "鳴らす" to { Ringer.ring(ctx, RingKind.WAKE, "アラームのテストです。「起きた（止める）」で止まります") }),
+            TestItem("siren", "A. 家で", "サイレンが鳴る", "乗り過ごし警報が10回を超えたときの音。最終アラーム（1分前・未応答）もこの音",
+                "サイレン" to { Ringer.ring(ctx, RingKind.OVERSHOT_SHINKAICHI, "サイレンのテストです", level = 3) }),
+            TestItem("alarm_lock", "A. 家で", "ロック中に鳴動画面が出る", "「1分後」→ 画面を消してロック → 1分後にロック画面の上に赤い鳴動画面が出る",
+                "1分後" to { AlarmScheduler.scheduleTest(ctx, 60); toast("1分後に鳴ります。画面を消してください") }),
+            TestItem("perms", "A. 家で", "権限がそろっている", "上の表示が「位置の許可：常に」「身体活動：許可」。トップ画面に権限のカードが出ていない"),
+            TestItem("trip_card", "A. 家で", "乗車中の欄が出る", "トップの一覧から電車をタップ →「設定する」→ 薄紫の「乗車中」の欄と「アラームON」の通知"),
+            TestItem("cancel", "A. 家で", "「中止」の大きいボタン", "乗車中の欄の「中止」→ 大きい3ボタン。黄「新開地で降りた」→ 乗り換え中 → もう一度「中止」→ 赤「全部止める」"),
+            TestItem("planned", "A. 家で", "15分前のお知らせ", "出発まで20分くらい先の電車を「予定に入れる」→ 15分前に振動と「帰る時間です」の画面"),
+            TestItem("log_share", "A. 家で", "乗車ログの共有", "乗車ログ → 共有 → 本文が新しい方から約300行、全文がファイルで添付"),
+            TestItem("standby", "B. 駅の近くで", "待機が始まる", "条件無視をオンにして、荒井・伊保・明石・三宮の500m以内へ。1〜2分で緑の「待機中」と通知。すぐ試すなら「確認」",
+                "確認" to { Standby.checkAndStart(ctx, "確認リストの「確認」"); toast("位置を確認しています（結果は乗車ログ）") }),
+            TestItem("standby_walk", "B. 駅の近くで", "歩いて離れると待機が終わる", "駅から1.5km以上歩く → 待機が終わる（ログ「電車の速さが出ない」）"),
+            TestItem("auto_board", "C. 1〜2駅乗る", "乗ったら自動でアラーム", "待機中に新開地方面（東）の電車に乗る → 1〜2分で「乗車中：山陽に乗車中」と「アラームON」の通知"),
+            TestItem("auto_reverse", "C. 1〜2駅乗る", "逆向きは始まらない", "姫路方面の電車に乗る → 自動開始しない（ログ「新開地に近づいていない」）"),
+            TestItem("free_shinkaichi", "D. いつでも", "どこからでもモード（新開地）", "三宮か新開地の手前から乗り「新開地 経由」→ 3km手前で振動、1km手前で音、降りて歩くと止まる"),
+            TestItem("free_kita", "D. いつでも", "どこからでもモード（北鈴蘭台）", "神戸電鉄で北鈴蘭台へ → 2.5km手前で音、700m手前で音、「起きた」を押さずに着くとサイレン"),
+            TestItem("test_off", "最後に", "条件無視をオフに戻した", "上のチップをオフにし、トップ画面の橙の「テスト中」が消えた"),
+        )
+        Text("確認リスト（${checks.size} / ${items.size}）", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+        var lastGroup = ""
+        items.forEach { item ->
+            if (item.group != lastGroup) {
+                lastGroup = item.group
+                Text(item.group, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+            }
+            val done = item.id in checks
+            Row(verticalAlignment = Alignment.Top) {
+                Checkbox(checked = done, onCheckedChange = {
+                    Store.setTestCheck(ctx, item.id, it)
+                    TripLog.add(ctx, TripLog.Category.USER, "テスト確認：${item.title} を" + if (it) "確認済みにした" else "未確認に戻した")
+                    onChanged()
+                })
+                Column(Modifier.weight(1f).padding(top = 12.dp)) {
+                    Text(item.title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(item.how, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    item.action?.let { (label, run) ->
+                        OutlinedButton(onClick = { run(); onChanged() }) { Text(label, fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
+        TextButton(onClick = { Store.clearTestChecks(ctx); onChanged() }) { Text("チェックをすべて外す") }
     }
 
     @OptIn(ExperimentalLayoutApi::class)

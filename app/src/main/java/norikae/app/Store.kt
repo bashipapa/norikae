@@ -26,6 +26,7 @@ object Store {
     private const val KEY_CHECKED_AT = "timetable_checked_at"
     private const val KEY_FITBIT = "fitbit_helper"
     private const val KEY_TEST_IGNORE_TIME = "test_ignore_time"
+    private const val KEY_TEST_CHECKS = "test_checks"
     private const val KEY_LOCAL_TOLERANCE = "local_tolerance"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -156,6 +157,14 @@ object Store {
     /** テスト用：待機・自動開始の「平日21時以降」の条件を無視する（酔っていないときに昼間や土日でも試せるように） */
     fun testIgnoreTime(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_TEST_IGNORE_TIME, false)
     fun setTestIgnoreTime(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean(KEY_TEST_IGNORE_TIME, on).apply() }
+
+    /** テストの確認リスト：確認済みの項目の id */
+    fun testChecks(ctx: Context): Set<String> = prefs(ctx).getStringSet(KEY_TEST_CHECKS, emptySet()) ?: emptySet()
+    fun setTestCheck(ctx: Context, id: String, on: Boolean) {
+        val next = testChecks(ctx).toMutableSet().apply { if (on) add(id) else remove(id) }
+        prefs(ctx).edit().putStringSet(KEY_TEST_CHECKS, next).apply()
+    }
+    fun clearTestChecks(ctx: Context) { prefs(ctx).edit().remove(KEY_TEST_CHECKS).apply() }
 
     fun fitbitHelperEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_FITBIT, true)
     fun setFitbitHelperEnabled(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean(KEY_FITBIT, on).apply() }
