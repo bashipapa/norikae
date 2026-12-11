@@ -890,26 +890,32 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun TestModeCard(onChanged: () -> Unit) {
         val ctx = this
-        val on = Store.testIgnoreTime(ctx)
+        // 画面側でも状態を持つ（保存だけだと描き直されず、押しても変わって見えない）
+        var on by remember { mutableStateOf(Store.testIgnoreTime(ctx)) }
+        var standby by remember { mutableStateOf(Store.standbyPlace(ctx)) }
         Card {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("テスト（酔っていないときの確認用）", fontWeight = FontWeight.Bold)
                 Text("待機と自動開始は本来「平日の21時以降」だけ動きます。試すときはこれをオンにすると、昼間や土日でも動きます。試し終わったら必ずオフに", fontSize = 12.sp)
                 FilterChip(
                     selected = on,
-                    onClick = { Store.setTestIgnoreTime(ctx, !on); TripLog.add(ctx, TripLog.Category.USER, "テスト用：時間帯・曜日の条件を" + if (!on) "無視する（オン）" else "もとに戻す（オフ）"); onChanged() },
+                    onClick = {
+                        Store.setTestIgnoreTime(ctx, !on)
+                        TripLog.add(ctx, TripLog.Category.USER, "テスト用：時間帯・曜日の条件を" + if (!on) "無視する（オン）" else "もとに戻す（オフ）")
+                        on = !on; onChanged()
+                    },
                     label = { Text(if (on) "時間帯・曜日の条件を無視中（テスト）" else "時間帯・曜日の条件を無視する") },
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
-                        if (Standby.isActive(ctx)) { Standby.stop(ctx, "設定の「待機をやめる」"); toast("待機をやめました") }
+                        if (standby != null) { Standby.stop(ctx, "設定の「待機をやめる」"); toast("待機をやめました") }
                         else { Standby.checkAndStart(ctx, "設定の「今すぐ待機を確認」"); toast("位置を確認しています。駅の500m以内なら待機が始まります（乗車ログに結果が出ます）") }
-                        onChanged()
-                    }) { Text(if (Standby.isActive(ctx)) "待機をやめる" else "今すぐ待機を確認") }
+                        standby = Store.standbyPlace(ctx); onChanged()
+                    }) { Text(if (standby != null) "待機をやめる" else "今すぐ待機を確認") }
                     OutlinedButton(onClick = { Sensing.registerAll(ctx); toast("ジオフェンスと動きの判定を登録し直しました") }) { Text("判定を登録し直す") }
                 }
                 Text(
-                    "待機中：" + (Store.standbyPlace(ctx)?.let { "${it.label}駅の近く" } ?: "なし") +
+                    "待機中：" + (standby?.let { "${it.label}駅の近く" } ?: "なし") +
                         "｜位置の許可：" + (if (Sensing.has(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) "常に" else if (Sensing.has(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) "使用中のみ" else "なし") +
                         "｜身体活動：" + (if (Sensing.has(ctx, Manifest.permission.ACTIVITY_RECOGNITION)) "許可" else "なし"),
                     fontSize = 12.sp,
@@ -925,7 +931,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun TestChecklist(onChanged: () -> Unit) {
         val ctx = this
-        val checks = Store.testChecks(ctx)
+        var checks by remember { mutableStateOf(Store.testChecks(ctx).toSet()) }
         val items = listOf(
             TestItem("alarm_now", "A. 家で", "音と振動が出る", "「鳴らす」→ 最大音量のアラーム音と強い振動。「起きた（止める）」で止まり、音量が元に戻る",
                 "鳴らす" to { Ringer.ring(ctx, RingKind.WAKE, "アラームのテストです。「起きた（止める）」で止まります") }),
@@ -959,7 +965,7 @@ class MainActivity : ComponentActivity() {
                 Checkbox(checked = done, onCheckedChange = {
                     Store.setTestCheck(ctx, item.id, it)
                     TripLog.add(ctx, TripLog.Category.USER, "テスト確認：${item.title} を" + if (it) "確認済みにした" else "未確認に戻した")
-                    onChanged()
+                    checks = Store.testChecks(ctx).toSet()
                 })
                 Column(Modifier.weight(1f).padding(top = 12.dp)) {
                     Text(item.title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -970,7 +976,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        TextButton(onClick = { Store.clearTestChecks(ctx); onChanged() }) { Text("チェックをすべて外す") }
+        TextButton(onClick = { Store.clearTestChecks(ctx); checks = emptySet() }) { Text("チェックをすべて外す") }
     }
 
     @OptIn(ExperimentalLayoutApi::class)
