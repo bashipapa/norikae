@@ -98,6 +98,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeTick++
+        // 21時以降に開いたら、駅の近くなら待機を始める（乗ったら自動でアラーム）
+        Standby.checkAndStart(this, "アプリを開いた")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,6 +107,7 @@ class MainActivity : ComponentActivity() {
         Ringer.ensureChannel(this)
         Notifier.ensureChannel(this)
         Sensing.registerAll(this)
+        Standby.scheduleDaily(this)
         TimetableUpdater.schedule(this)
         enableEdgeToEdge()
         setContent {
@@ -230,6 +233,12 @@ class MainActivity : ComponentActivity() {
                             color = RED,
                             fontSize = 13.sp,
                         )
+                    }
+                    Store.standbyPlace(ctx)?.let { place ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("待機中：${place.label}駅の近く。電車に乗ったら自動でアラームを入れます", color = GREEN, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { Standby.stop(ctx, "画面の「やめる」"); refresh() }) { Text("やめる", fontSize = 12.sp) }
+                        }
                     }
                 }
             }

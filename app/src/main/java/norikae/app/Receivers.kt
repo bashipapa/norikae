@@ -65,7 +65,10 @@ class MotionReceiver : BroadcastReceiver() {
                     else -> null
                 }
             }
-            .forEach { TripController.onMotion(context, it) }
+            .forEach {
+                StandbyService.instance?.onMotion(it)
+                TripController.onMotion(context, it)
+            }
     }
 }
 
@@ -74,6 +77,14 @@ class GeofenceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val event = GeofencingEvent.fromIntent(intent) ?: return
         if (event.hasError()) return
+        if (event.geofenceTransition == Geofence.GEOFENCE_TRANSITION_DWELL) {
+            // 駅の近く（500m）に1分いた → 21時以降なら待機を始める
+            val place = event.triggeringGeofences.orEmpty()
+                .firstNotNullOfOrNull { g -> AutoStartPlace.entries.firstOrNull { Sensing.STANDBY_PREFIX + it.name == g.requestId } }
+                ?: return
+            Standby.start(context, place, "${place.label}駅の近く（500m）に入った")
+            return
+        }
         if (event.geofenceTransition != Geofence.GEOFENCE_TRANSITION_EXIT) return
         val place = event.triggeringGeofences.orEmpty()
             .firstNotNullOfOrNull { g -> AutoStartPlace.entries.firstOrNull { it.name == g.requestId } }
@@ -89,6 +100,8 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         TripLog.add(context, TripLog.Category.SYSTEM, if (intent.action == Intent.ACTION_BOOT_COMPLETED) "スマホを再起動した" else "アプリを更新した")
         Sensing.registerAll(context)
+        Standby.scheduleDaily(context)
+        Store.saveStandby(context, null, 0) // 待機の常駐処理は再起動で止まっているので記録も消す
         TripController.restore(context)
         FreeController.restore(context)
     }

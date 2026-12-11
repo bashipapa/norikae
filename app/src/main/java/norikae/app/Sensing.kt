@@ -25,6 +25,8 @@ object Sensing {
     /** 以前の版で使っていた荒井のジオフェンスの ID（消すため） */
     private const val OLD_ARAI_ID = "arai"
     private const val ORIGIN_RADIUS_M = 300f
+    /** 待機用ジオフェンスの requestId の頭 */
+    const val STANDBY_PREFIX = "standby_"
 
     fun has(ctx: Context, permission: String) =
         ContextCompat.checkSelfPermission(ctx, permission) == PackageManager.PERMISSION_GRANTED
@@ -54,22 +56,34 @@ object Sensing {
         if (!has(ctx, Manifest.permission.ACCESS_FINE_LOCATION)) return
         if (!has(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION)) return
         val stations = Store.stations(ctx)
-        val geofences = AutoStartPlace.entries.mapNotNull { place ->
-            val loc = stations[place.station] ?: return@mapNotNull null
-            Geofence.Builder()
-                .setRequestId(place.name)
-                .setCircularRegion(loc.lat, loc.lon, ORIGIN_RADIUS_M)
-                .setExpirationDuration(Geofence.NEVER_EXPIRE)
-                .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_EXIT)
-                .build()
+        val geofences = AutoStartPlace.entries.flatMap { place ->
+            val loc = stations[place.station] ?: return@flatMap emptyList()
+            listOf(
+                // 範囲（300m）を出た：以前からの自動開始（乗り物の判定と組み合わせ）
+                Geofence.Builder()
+                    .setRequestId(place.name)
+                    .setCircularRegion(loc.lat, loc.lon, ORIGIN_RADIUS_M)
+                    .setExpirationDuration(Geofence.NEVER_EXPIRE)
+                    .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_EXIT)
+                    .build(),
+                // 近く（500m）に入って1分いた：待機（アプリ自身が位置を取り、電車の速さで離れたら自動開始）
+                Geofence.Builder()
+                    .setRequestId(STANDBY_PREFIX + place.name)
+                    .setCircularRegion(loc.lat, loc.lon, Standby.NEAR_M.toFloat())
+                    .setExpirationDuration(Geofence.NEVER_EXPIRE)
+                    .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_DWELL)
+                    .setLoiteringDelay(60_000)
+                    .build(),
+            )
         }
         if (geofences.isEmpty()) return
         val request = GeofencingRequest.Builder()
-            .setInitialTrigger(0)
+            // 登録したときにもう近くにいれば、待機の方だけ最初に発火する
+            .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_DWELL)
             .addGeofences(geofences)
             .build()
         val client = LocationServices.getGeofencingClient(ctx)
-        val ids = AutoStartPlace.entries.map { it.name } + OLD_ARAI_ID
+        val ids = AutoStartPlace.entries.flatMap { listOf(it.name, STANDBY_PREFIX + it.name) } + OLD_ARAI_ID
         client.removeGeofences(ids).addOnCompleteListener {
             client.addGeofences(request, geofenceIntent(ctx))
         }

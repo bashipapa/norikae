@@ -20,6 +20,8 @@ object Store {
     private const val KEY_RUN_MINUTES = "sanyo_run_minutes"
     private const val KEY_DAY_OFF = "day_off"
     private const val KEY_LEFT_ORIGIN = "left_origin_at"
+    private const val KEY_STANDBY_PLACE = "standby_place"
+    private const val KEY_STANDBY_AT = "standby_started_at"
     private const val KEY_LAST_TAB = "last_tab"
     private const val KEY_CHECKED_AT = "timetable_checked_at"
     private const val KEY_FITBIT = "fitbit_helper"
@@ -112,6 +114,19 @@ object Store {
 
     fun saveLeftOrigin(ctx: Context, serviceDate: LocalDate, place: AutoStartPlace, time: ServiceTime) {
         prefs(ctx).edit().putString(KEY_LEFT_ORIGIN, "$serviceDate|${place.name}|${time.minutes}").apply()
+    }
+
+    // ---- 待機（自動開始の準備）----
+
+    fun standbyPlace(ctx: Context): AutoStartPlace? =
+        prefs(ctx).getString(KEY_STANDBY_PLACE, null)?.let { n -> AutoStartPlace.entries.firstOrNull { it.name == n } }
+
+    fun standbyStartedAt(ctx: Context): Long = prefs(ctx).getLong(KEY_STANDBY_AT, 0L)
+
+    fun saveStandby(ctx: Context, place: AutoStartPlace?, startedAtMs: Long) {
+        prefs(ctx).edit().apply {
+            if (place == null) { remove(KEY_STANDBY_PLACE); remove(KEY_STANDBY_AT) } else { putString(KEY_STANDBY_PLACE, place.name); putLong(KEY_STANDBY_AT, startedAtMs) }
+        }.apply()
     }
 
     /** 最後に開いていたタブ */

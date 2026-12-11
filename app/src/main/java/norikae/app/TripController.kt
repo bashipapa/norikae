@@ -47,6 +47,7 @@ object TripController {
         planned: Boolean = false,
     ) {
         val (date, _) = now()
+        if (Standby.isActive(ctx)) Standby.stop(ctx, "乗車を開始した")
         // どこからでもモードが動いていれば終わらせる（同時には動かさない）
         if (FreeController.isActive(ctx)) {
             TripLog.add(ctx, TripLog.Category.START, "どこからでもモードを終了してから開始")

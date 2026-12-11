@@ -41,6 +41,7 @@ object FreeController {
         onBoardAt: StationId? = null,
         departedAt: norikae.core.ServiceTime? = null,
     ) {
+        if (Standby.isActive(ctx)) Standby.stop(ctx, "どこからでもモードを開始した")
         if (TripController.isActive(ctx)) {
             TripLog.add(ctx, TripLog.Category.START, "時刻表の乗車を終了してから、どこからでもモードを開始")
             TripController.end(ctx)
