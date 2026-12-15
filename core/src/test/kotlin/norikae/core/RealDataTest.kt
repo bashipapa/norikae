@@ -16,12 +16,14 @@ class RealDataTest {
         // 荒井発は16時台から（夕方の直通特急 16:57発〜を含む）
         assertEquals("16:03", tt.sanyo.first().dep.toString())
         assertEquals("24:14", tt.sanyo.last().dep.toString())
-        assertEquals(13, tt.sanyo.count { it.dep >= t("21:00") })
+        // 乗り換えなしの本数（東二見で乗り換える版は同じ発車時刻の別の1本として入る）
+        assertEquals(13, tt.sanyo.count { it.dep >= t("21:00") && !it.viaFutami })
     }
 
     @Test
     fun routesFrom21() {
-        val routes = planner.plan(t("21:00"))
+        // 乗り換えなしの経路だけ（東二見乗換の版は別タブ）
+        val routes = planner.plan(t("21:00")) { !it.viaFutami }
         assertEquals(
             listOf("21:00", "21:15", "21:32", "21:47", "22:04", "22:19", "22:33", "22:47"),
             routes.map { it.sanyo!!.dep.toString() },
@@ -46,7 +48,7 @@ class RealDataTest {
     @Test
     fun after2247OnlyTaxiFromSuzurandai() {
         // 22:47 は新開地 24:00着 → 北鈴蘭台行きはもう無いが、24:03 鈴蘭台止まりに乗れる（鈴蘭台 24:17着 → タクシー）
-        val routes = planner.plan(t("22:40"))
+        val routes = planner.plan(t("22:40")) { !it.viaFutami }
         assertEquals(1, routes.size)
         val r = routes.single()
         assertTrue(r.taxiFromSuzurandai)
@@ -54,20 +56,24 @@ class RealDataTest {
         assertEquals("24:03", r.shintetsu.dep.toString())
         assertEquals("24:17", r.kitaArr.toString())
         assertEquals("24:03", planner.routeFromBoarding(t("22:48"))!!.shintetsu.dep.toString())
-        // 23:03 以降は新開地に行けないので候補なし
-        assertTrue(planner.plan(t("23:00")).isEmpty())
-        assertEquals("22:47", planner.lastTaxiRoute()!!.sanyo!!.dep.toString())
+        // 東二見乗換の版も入れると、23:03 普通 → 東二見 23:25 直通特急 → 新開地 23:55 → 24:03 鈴蘭台止まり が加わる
+        assertEquals(listOf("22:47", "23:03"), planner.plan(t("22:40")).map { it.sanyo!!.dep.toString() })
+        // 23:03 以降、乗り換えなしでは新開地に行けない。東二見乗換の版なら 23:03 が最後（鈴蘭台止まり → タクシー）
+        assertTrue(planner.plan(t("23:00")) { !it.viaFutami }.isEmpty())
+        assertEquals(listOf("23:03"), planner.plan(t("23:00")).map { it.sanyo!!.dep.toString() })
+        assertEquals("22:47", planner.lastTaxiRoute { !it.viaFutami }!!.sanyo!!.dep.toString())
+        assertEquals("23:03", planner.lastTaxiRoute()!!.sanyo!!.dep.toString())
         // 電車で北鈴蘭台まで帰れる荒井発の最終は 22:33 のまま
         assertEquals("22:33", planner.lastDepartureRoute()!!.sanyo!!.dep.toString())
     }
 
     @Test
     fun taxiRouteIsNotRecommendedWhenTrainRouteExists() {
-        val routes = planner.plan(t("22:30"))
+        val routes = planner.plan(t("22:30")) { !it.viaFutami }
         assertEquals(listOf("22:33", "22:47"), routes.map { it.sanyo!!.dep.toString() })
         assertEquals("22:33", planner.recommend(routes)!!.sanyo!!.dep.toString())
         // タクシー経路しか無ければそれを出す
-        assertEquals("22:47", planner.recommend(planner.plan(t("22:40")))!!.sanyo!!.dep.toString())
+        assertEquals("22:47", planner.recommend(planner.plan(t("22:40")) { !it.viaFutami })!!.sanyo!!.dep.toString())
     }
 
     @Test
@@ -195,10 +201,10 @@ class AraiEveningTest {
 
     @Test
     fun localTabIncludesEveningAndNight() {
-        val routes = planner.plan(t("16:00"), Origin.ARAI, local)
+        val routes = planner.plan(t("16:00"), Origin.ARAI) { local(it) && !it.viaFutami }
         assertTrue(routes.all { it.sanyo!!.type == TrainType.LOCAL })
         assertEquals("16:03", routes.first().sanyo!!.dep.toString())
-        assertEquals("22:47", routes.last().sanyo!!.dep.toString()) // 最後は鈴蘭台止まり（タクシー）
+        assertEquals("22:47", routes.last().sanyo!!.dep.toString()) // 乗り換えなしの最後は鈴蘭台止まり（タクシー）
     }
 
     @Test
@@ -300,5 +306,60 @@ class StationFallbackTest {
         assertEquals(bundled.stations[StationId.TANIGAMI], merged.stations[StationId.TANIGAMI])
         // 自分の方にある駅はそのまま
         assertEquals(LatLon(34.676527, 135.169552), merged.stations[StationId.SHINKAICHI])
+    }
+}
+
+/** 荒井（東二見乗換）：普通で東二見まで行き、直通特急などに乗り換える版（2026-12-15 取得の実データ） */
+class FutamiTransferTest {
+    private val tt = loadRealTimetable()
+    private val planner = RoutePlanner(tt)
+
+    @Test
+    fun futamiVersionsArriveEarlierThanStayingOnTheLocal() {
+        val via = tt.sanyo.filter { it.viaFutami }
+        assertTrue(via.size >= 15, "東二見乗換の本数 ${via.size}")
+        for (v in via) {
+            assertEquals("東二見", v.transferAt)
+            assertTrue(v.transferTrainType!!.isLimited, "${v.dep} の乗り換え先が特急系でない")
+            val orig = tt.sanyo.first { it.dep == v.dep && !it.viaFutami }
+            orig.shinkaichiArr?.let { assertTrue(v.shinkaichiArr!! < it, "${v.dep}：乗り換えても早くない") }
+        }
+    }
+
+    @Test
+    fun arai2132ViaFutami() {
+        // 荒井 21:32 普通（神戸三宮行き）→ 東二見 21:47着 → 21:51 直通特急 → 新開地 22:22（乗り通すと 22:43）
+        val v = tt.sanyo.first { it.dep == t("21:32") && it.viaFutami }
+        assertEquals("21:47", v.transferArr.toString())
+        assertEquals("21:51", v.transferDep.toString())
+        assertEquals("22:22", v.shinkaichiArr.toString())
+        assertTrue(v.goesToUmeda)
+    }
+
+    @Test
+    fun futamiTabListsOnlyTransferVersions() {
+        val routes = planner.plan(t("21:10"), Origin.ARAI) { it.viaFutami }
+        assertEquals("21:15", routes.first().sanyo!!.dep.toString())
+        assertTrue(routes.all { it.sanyo!!.viaFutami })
+        // 荒井（普通）タブには乗り換え版を出さない
+        val locals = planner.plan(t("21:10"), Origin.ARAI) { it.type == TrainType.LOCAL && !it.viaFutami }
+        assertTrue(locals.isNotEmpty() && locals.none { it.sanyo!!.viaFutami })
+    }
+
+    @Test
+    fun boardingWithoutFilterPrefersEarlierArrival() {
+        // 自動開始（種別を問わない）は、同じ発車時刻なら新開地に早く着く東二見乗換の版（早めに鳴る方が安全）
+        val r = planner.routeFromBoarding(t("21:32"), Origin.ARAI)!!
+        assertTrue(r.sanyo!!.viaFutami)
+        assertEquals("22:22", r.shinkaichiArr.toString())
+    }
+
+    @Test
+    fun lateLocalViaFutamiReachesLastTaxiTrain() {
+        // 荒井 23:03 普通は乗り通すと新開地へ行けないが、東二見 23:25 直通特急（御影行き）で新開地 23:55 → 24:03 鈴蘭台止まり
+        val v = tt.sanyo.first { it.dep == t("23:03") && it.viaFutami }
+        assertEquals("23:55", v.shinkaichiArr.toString())
+        val route = planner.plan(t("23:00"), Origin.ARAI) { it.viaFutami }.first { it.sanyo!!.dep == t("23:03") }
+        assertTrue(route.taxiFromSuzurandai)
     }
 }
