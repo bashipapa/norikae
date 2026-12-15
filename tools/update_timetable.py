@@ -42,6 +42,9 @@ SHINTETSU_FROM = 16 * 60
 KITA_UP_FROM = 16 * 60
 
 TYPE_LABELS = ("普通", "準急", "急行", "特快速", "快速", "直通特急", "特急", "Ｓ特急", "S特急", "阪神特急")
+# 東二見で乗り換える先として探す種別（普通から特急系へ）
+LIMITED_TYPES = ("直通特急", "特急", "S特急", "阪神特急")
+FUTAMI = "東二見"
 
 _cache = {}
 
@@ -132,6 +135,7 @@ def sanyo_from(code, origin_name, from_min):
         sk = stop(stops, "新開地")
         if sk:
             e["shinkaichi"] = fmt(svc(sk[1] or sk[2]))
+            add_futami_transfer(e, origin_name, ttype, stops)
             res.append(e)
             continue
         # 新開地まで行かない → 終点で次の電車に乗り換え
@@ -160,8 +164,46 @@ def sanyo_from(code, origin_name, from_min):
         else:
             e["shinkaichi"] = None
             e["transferNote"] = f"{last[0]} {fmt(t_arr)}着。新開地へ行く電車なし"
+        if last[0] != FUTAMI:
+            add_futami_transfer(e, origin_name, ttype, stops)
         res.append(e)
     return res
+
+
+def add_futami_transfer(e, origin_name, ttype, stops):
+    """
+    荒井発の普通が東二見を通るとき、東二見で特急系（直通特急など）に乗り換えると新開地に早く着くなら、その乗り換えを入れる
+    （futamiArr / futamiDep / futamiTrainType / futamiTrainDest / futamiShinkaichi）。
+    荒井には夕方（16:57〜20:24）しか直通特急が止まらないので、それ以外の時間は普通で東二見まで行って乗り換えるのが早い。
+    """
+    if origin_name != "荒井" or ttype != "普通":
+        return
+    f = stop(stops, FUTAMI)
+    if f is None or f == stops[-1]:
+        return
+    arr = svc(f[1] or f[2])
+    cur = svc(e["shinkaichi"]) if e.get("shinkaichi") else None
+    st_tt = get(f"/timetable/{f[3]}/{SANYO_UP}?kind={KIND_WEEKDAY}")
+    for c_min, c_path in train_links(st_tt, range(0, 25)):
+        cm = c_min + (1440 if c_min < 240 else 0)
+        if cm < arr + 1 or cm > arr + 20:
+            continue
+        d2, t2, s2 = parse_train(get(c_path))
+        if t2 not in LIMITED_TYPES:
+            continue
+        sk2 = stop(s2, "新開地")
+        if not sk2:
+            continue
+        sk_arr = svc(sk2[1] or sk2[2])
+        if cur is not None and sk_arr >= cur:
+            return
+        x = stop(s2, FUTAMI)
+        e["futamiArr"] = fmt(arr)
+        e["futamiDep"] = fmt(svc(x[2]))
+        e["futamiTrainType"] = t2
+        e["futamiTrainDest"] = d2
+        e["futamiShinkaichi"] = fmt(sk_arr)
+        return
 
 
 # ---------------------------------------------------------------- 神戸電鉄

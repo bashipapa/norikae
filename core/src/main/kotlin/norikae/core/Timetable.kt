@@ -60,6 +60,12 @@ data class SanyoTrain(
     val transferTrainDest: String? = null,
     /** 乗り換えの説明（例: 東二見 22:48着 → 22:53発 直通特急 大阪梅田行きに乗り換え） */
     val transferNote: String? = null,
+    /**
+     * 荒井発の普通を東二見で直通特急などに乗り換える経路（元の普通は新開地まで行くが、乗り換えた方が早い）。
+     * 荒井には夕方しか直通特急が止まらないので、それ以外は普通で東二見まで行って乗り換えるのが早い。
+     * 元の普通とは別の1本として一覧に入れる（タブ「荒井（東二見乗換）」）
+     */
+    val viaFutami: Boolean = false,
 ) {
     /** 新開地に着く列車（乗り換えがあれば乗り換え後の列車）の種別 */
     val arrivingType: TrainType get() = transferTrainType ?: type
@@ -152,7 +158,8 @@ private data class TimetableJson(
     fun toModel() = Timetable(
         transferMinutesAtShinkaichi = transferMinutesAtShinkaichi,
         sanyoDefaultRunMinutes = sanyoDefaultRunMinutes,
-        sanyo = sanyo.weekday.map { it.toModel() }.sortedBy { it.dep },
+        // 東二見で乗り換える版は、元の普通の次に並べる（同じ発車時刻）
+        sanyo = (sanyo.weekday.map { it.toModel() } + sanyo.weekday.mapNotNull { it.toFutamiModel() }).sortedBy { it.dep },
         sanyoAkashi = sanyoAkashi.weekday.map { it.toModel() }.sortedBy { it.dep },
         shintetsu = shintetsu.weekday.map { it.toModel() }.sortedBy { it.dep },
         kitaSuzurandaiUp = kitaSuzurandaiUp.weekday.map { UpTrain(ServiceTime.parse(it.dep), it.dest) }.sortedBy { it.dep },
@@ -190,7 +197,35 @@ private data class SanyoJson(
     val transferTrainType: String? = null,
     val transferTrainDest: String? = null,
     val transferNote: String? = null,
+    // 東二見で特急系に乗り換えると早く着くとき（tools/update_timetable.py の add_futami_transfer）
+    val futamiArr: String? = null,
+    val futamiDep: String? = null,
+    val futamiTrainType: String? = null,
+    val futamiTrainDest: String? = null,
+    val futamiShinkaichi: String? = null,
 ) {
+    /** 東二見で乗り換える版の1本（無ければ null） */
+    fun toFutamiModel(): SanyoTrain? {
+        val arr = futamiArr ?: return null
+        val depAt = futamiDep ?: return null
+        val sk = futamiShinkaichi ?: return null
+        val t2 = futamiTrainType ?: return null
+        val d2 = futamiTrainDest ?: return null
+        return SanyoTrain(
+            dep = ServiceTime.parse(dep),
+            type = TrainType.fromLabel(type),
+            dest = dest,
+            shinkaichiArr = ServiceTime.parse(sk),
+            transferAt = "東二見",
+            transferArr = ServiceTime.parse(arr),
+            transferDep = ServiceTime.parse(depAt),
+            transferTrainType = TrainType.fromLabel(t2),
+            transferTrainDest = d2,
+            transferNote = "東二見 ${arr}着 → ${depAt}発 $t2 ${d2}行きに乗り換え",
+            viaFutami = true,
+        )
+    }
+
     fun toModel() = SanyoTrain(
         dep = ServiceTime.parse(dep),
         type = TrainType.fromLabel(type),

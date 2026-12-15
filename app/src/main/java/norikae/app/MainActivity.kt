@@ -334,7 +334,7 @@ class MainActivity : ComponentActivity() {
             item {
                 Button(
                     onClick = {
-                        val kind = if (tab.redLabel) "特急" else "普通"
+                        val kind = tab.kind
                         if (TripController.startFromBoardingNow(ctx, tab.origin, tab.boardingFilter)) {
                             toast("乗車時刻からアラームを設定しました")
                         } else if (!sanyoMissing && TripController.startFromBoardingNow(ctx, tab.origin)) {
@@ -373,7 +373,7 @@ class MainActivity : ComponentActivity() {
             // このタブの種別（特急／普通）がもう無いときは、同じ駅のほかの電車を出す（特急の最終 20:24 のあとに何も出なくなるのを防ぐ）
             val fallback = if (routes.isEmpty() && !sanyoMissing) planner.plan(now, tab.origin) else emptyList()
             if (routes.isEmpty()) {
-                val kind = if (tab.redLabel) "特急" else "普通"
+                val kind = tab.kind
                 val lastOfKind = timetable.sanyoFrom(tab.origin).filter(tab.filter).maxByOrNull { it.dep }?.dep
                 item {
                     Text(
@@ -1150,16 +1150,20 @@ private enum class StartTab(
     val filter: (SanyoTrain) -> Boolean,
     val redLabel: Boolean = false,
     val boardingFilter: (SanyoTrain) -> Boolean = filter,
+    /** 「この時刻以降、○○はありません」の○○ */
+    val kind: String = "普通",
 ) {
-    // 荒井の普通は、一覧には21時以降だけ出す（夕方は特急タブを使う）
+    // 荒井の普通は、一覧には21時以降だけ出す（夕方は特急タブを使う）。東二見で乗り換える版は別タブ
     ARAI_LOCAL(
         "荒井（普通）", Origin.ARAI,
-        filter = { it.type == TrainType.LOCAL && it.dep >= ServiceTime(21 * 60) },
-        boardingFilter = { it.type == TrainType.LOCAL },
+        filter = { it.type == TrainType.LOCAL && !it.viaFutami && it.dep >= ServiceTime(21 * 60) },
+        boardingFilter = { it.type == TrainType.LOCAL && !it.viaFutami },
     ),
-    ARAI_LIMITED("荒井（特急）", Origin.ARAI, { it.type.isLimited }, redLabel = true),
+    // 荒井から普通に乗り、東二見で直通特急などに乗り換える（夕方以外はこれが一番早い）
+    ARAI_FUTAMI("荒井（東二見乗換）", Origin.ARAI, { it.viaFutami }, kind = "東二見で乗り換える普通"),
+    ARAI_LIMITED("荒井（特急）", Origin.ARAI, { it.type.isLimited }, redLabel = true, kind = "特急"),
     AKASHI_LOCAL("明石（普通）", Origin.AKASHI, { it.type == TrainType.LOCAL }),
-    AKASHI_LIMITED("明石（特急）", Origin.AKASHI, { it.type.isLimited }, redLabel = true),
+    AKASHI_LIMITED("明石（特急）", Origin.AKASHI, { it.type.isLimited }, redLabel = true, kind = "特急"),
 }
 
 /** 駅名・行先の括弧書きを省く（神戸三宮(阪神) → 神戸三宮） */
