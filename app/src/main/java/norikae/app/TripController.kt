@@ -179,6 +179,11 @@ object TripController {
             if (log) TripLog.add(ctx, TripLog.Category.AUTO, "乗り物を検知。自動開始しない：土日または「今日は休み」")
             return
         }
+        // 「やめる」「中止」を押した夜は自動開始しない
+        if (Store.isAutoStartPaused(ctx, date)) {
+            if (log) TripLog.add(ctx, TripLog.Category.AUTO, "乗り物を検知。自動開始しない：今夜はお休み（トップ画面の「再開」で戻せる）")
+            return
+        }
         // 受信時点では位置がないので、「乗る駅（荒井・伊保・山陽明石・三宮）の範囲を出た時刻」（GeofenceReceiver が保存）で判定する
         val left = Store.leftOrigin(ctx, date)
         if (left == null) {
@@ -246,7 +251,8 @@ object TripController {
                 handle(ctx, TripEvent.UserTransferring(now().second))
                 Store.trip(ctx)?.let { Notifier.info(ctx, "新開地のアラームを止めました。北鈴蘭台のアラームは残っています（予告 ${ServiceTime(it.kitaArr - settings.kitaPreMinutes)}）") }
             }
-            CancelKind.PLAN, CancelKind.FULL -> end(ctx)
+            // 全部止めた夜は、自動開始もお休み（止めたのに勝手に始まるのを防ぐ）
+            CancelKind.PLAN, CancelKind.FULL -> { end(ctx); Standby.pauseTonight(ctx, "乗車を中止した") }
             CancelKind.WATCH -> end(ctx, keepWatch = true)
         }
         return kind

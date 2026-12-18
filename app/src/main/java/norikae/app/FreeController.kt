@@ -46,7 +46,7 @@ object FreeController {
             TripLog.add(ctx, TripLog.Category.START, "時刻表の乗車を終了してから、どこからでもモードを開始")
             TripController.end(ctx)
         }
-        if (isActive(ctx)) end(ctx)
+        if (isActive(ctx)) end(ctx, byUser = false)
         val (date, time) = TripController.now()
         val e = engine(ctx)
         TripLog.add(ctx, TripLog.Category.START, "どこからでもモードを開始（$how）：${e.viaLabel(via)}")
@@ -76,10 +76,12 @@ object FreeController {
         handle(ctx, TripEvent.MotionChanged(motion, TripController.now().second))
     }
 
-    fun end(ctx: Context) {
+    fun end(ctx: Context, byUser: Boolean = true) {
         val state = Store.freeTrip(ctx) ?: return
         TripLog.add(ctx, TripLog.Category.USER, "どこからでもモードを終了（中止）")
         apply(ctx, FreeTransition(state, listOf(TripAction.StopRinging, TripAction.End)), before = state)
+        // ユーザーが止めた夜は自動開始もお休み（2026-12-18 に中止しても2回再開した対策）
+        if (byUser) Standby.pauseTonight(ctx, "どこからでもモードを中止した")
     }
 
     private var lastLocationLogAt = 0L

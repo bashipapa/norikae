@@ -67,6 +67,7 @@ object Standby {
     /** 今、待機を始めてよいか（平日・21時以降・深夜1時半前・乗車中でない） */
     fun allowedNow(ctx: Context): Boolean {
         val (date, time) = TripController.now()
+        if (Store.isAutoStartPaused(ctx, date)) return false
         if (!Store.testIgnoreTime(ctx)) {
             if (!Store.isServiceDay(ctx, date)) return false
             if (!DrinkingModeRule().isDrinkingTime(time) || time.minutes >= END_MINUTES) return false
@@ -128,6 +129,36 @@ object Standby {
         ctx.stopService(Intent(ctx, StandbyService::class.java))
     }
 
+    /**
+     * ユーザーが「やめる」「中止」を押した：今夜（この営業日）は自動開始（待機・乗り物検知）をしない。
+     * 2026-12-18：三宮で「やめる」を押したのに、ジオフェンスで待機が再開し、自動開始が3回続いた対策。
+     * トップ画面の「再開」か、営業日が変わると戻る
+     */
+    fun pauseTonight(ctx: Context, reason: String) {
+        val (date, _) = TripController.now()
+        if (!Store.isAutoStartPaused(ctx, date)) {
+            TripLog.add(ctx, TripLog.Category.AUTO, "今夜の自動開始はお休み（$reason）。トップ画面の「再開」で戻せる")
+        }
+        Store.setAutoStartPaused(ctx, date, true)
+        stop(ctx, reason)
+    }
+
+    fun resumeTonight(ctx: Context) {
+        val (date, _) = TripController.now()
+        Store.setAutoStartPaused(ctx, date, false)
+        TripLog.add(ctx, TripLog.Category.AUTO, "今夜の自動開始を再開した")
+    }
+
+    /**
+     * 位置が使えるか：取ってから [maxAgeMs] 以内で、精度が [maxAccuracyM] 以内。
+     * 2026-12-18：三宮の地下で新しい位置が取れず、前日の位置（同じ座標）が届いて誤って鳴らした対策
+     */
+    fun isUsable(loc: android.location.Location, maxAgeMs: Long = 90_000L, maxAccuracyM: Float = 500f): Boolean {
+        val ageMs = (android.os.SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000L
+        if (ageMs > maxAgeMs) return false
+        return !(loc.hasAccuracy() && loc.accuracy > maxAccuracyM)
+    }
+
     /** 毎日21時（平日）に「駅の近くにいるか」を確認する予約 */
     fun scheduleDaily(ctx: Context) {
         val am = ctx.getSystemService(AlarmManager::class.java)
@@ -171,7 +202,7 @@ class StandbyReceiver : BroadcastReceiver() {
                 Standby.checkAndStart(context, "21時の確認")
                 Standby.scheduleDaily(context)
             }
-            Standby.ACTION_STOP -> Standby.stop(context, "通知の「待機をやめる」を押した")
+            Standby.ACTION_STOP -> Standby.pauseTonight(context, "通知の「待機をやめる」を押した")
         }
     }
 }
@@ -191,9 +222,21 @@ class StandbyService : Service() {
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             val loc = result.lastLocation ?: return
+            if (!Standby.isUsable(loc)) {
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastStaleLogMs >= 120_000) {
+                    lastStaleLogMs = nowMs
+                    val ageS = (android.os.SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000_000L
+                    TripLog.add(this@StandbyService, TripLog.Category.PLACE, "待機中：古い位置（${ageS}秒前・精度${loc.accuracy.toInt()}m）は使わない")
+                }
+                return
+            }
             onFix(LatLon(loc.latitude, loc.longitude), if (loc.hasSpeed()) loc.speed.toDouble() else null, System.currentTimeMillis())
         }
     }
+    private var lastStaleLogMs = 0L
+    /** 電車の速さが続いた回数（1回だけなら位置の飛びかもしれないので、2回続いたら乗ったとみなす） */
+    private var fastCount = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -263,8 +306,10 @@ class StandbyService : Service() {
             leftAt = nowMs
             leftDistToShinkaichi = Store.stations(this)[StationId.SHINKAICHI]?.distanceTo(here)
         }
-        // 電車の速さで駅から離れた → 乗った
-        if (d >= Standby.BOARDED_M && speed != null && speed >= Standby.TRAIN_SPEED_MPS) {
+        // 電車の速さで駅から離れた → 乗った（位置の飛びを避けるため、2回続いたとき。2026-12-18 に 113km/h の飛びで誤判定）
+        val fast = d >= Standby.BOARDED_M && speed != null && speed >= Standby.TRAIN_SPEED_MPS
+        fastCount = if (fast) fastCount + 1 else 0
+        if (fast && fastCount >= 2) {
             // 荒井・伊保・明石は新開地へ向かう向き（東）か確かめる。逆向き（姫路方面）や横（タクシー）なら始めない
             if (p.origin != null) {
                 val shin = Store.stations(this)[StationId.SHINKAICHI]
@@ -277,7 +322,7 @@ class StandbyService : Service() {
                     }
                 }
             }
-            board("駅から${d.toInt()}m・速さ%.0fkm/h".format(speed * 3.6))
+            board("駅から${d.toInt()}m・速さ%.0fkm/h が2回続いた".format(speed!! * 3.6))
             return
         }
         if (d >= Standby.GAVE_UP_M) {

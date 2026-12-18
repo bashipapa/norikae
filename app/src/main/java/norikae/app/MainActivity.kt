@@ -238,10 +238,16 @@ class MainActivity : ComponentActivity() {
                     if (Store.testIgnoreTime(ctx)) {
                         Text("テスト中：時間帯・曜日の条件を無視しています（設定で戻せます）", color = AMBER, fontSize = 13.sp)
                     }
+                    if (Store.isAutoStartPaused(ctx, date)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("今夜の自動開始はお休み中（「やめる」「中止」を押したため）。電車に乗るときは一覧から選ぶか「今乗った」を押してください", color = AMBER, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { Standby.resumeTonight(ctx); refresh() }) { Text("再開", fontSize = 12.sp) }
+                        }
+                    }
                     Store.standbyPlace(ctx)?.let { place ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("待機中：${place.label}駅の近く。電車に乗ったら自動でアラームを入れます", color = GREEN, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { Standby.stop(ctx, "画面の「やめる」"); refresh() }) { Text("やめる", fontSize = 12.sp) }
+                            TextButton(onClick = { Standby.pauseTonight(ctx, "画面の「やめる」"); refresh() }) { Text("今夜はやめる", fontSize = 12.sp) }
                         }
                     }
                 }
@@ -908,7 +914,7 @@ class MainActivity : ComponentActivity() {
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
-                        if (standby != null) { Standby.stop(ctx, "設定の「待機をやめる」"); toast("待機をやめました") }
+                        if (standby != null) { Standby.pauseTonight(ctx, "設定の「待機をやめる」"); toast("待機をやめました（今夜の自動開始はお休み）") }
                         else { Standby.checkAndStart(ctx, "設定の「今すぐ待機を確認」"); toast("位置を確認しています。駅の500m以内なら待機が始まります（乗車ログに結果が出ます）") }
                         standby = Store.standbyPlace(ctx); onChanged()
                     }) { Text(if (standby != null) "待機をやめる" else "今すぐ待機を確認") }

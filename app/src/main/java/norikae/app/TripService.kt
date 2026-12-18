@@ -26,9 +26,21 @@ class TripService : Service() {
 
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
 
+    private var lastStaleLogMs = 0L
+
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             val loc = result.lastLocation ?: return
+            // 古い位置（地下で新しい位置が取れないときに届く前日の位置など）や精度の悪い位置は使わない
+            if (!Standby.isUsable(loc)) {
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastStaleLogMs >= 120_000) {
+                    lastStaleLogMs = nowMs
+                    val ageS = (android.os.SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000_000L
+                    TripLog.add(this@TripService, TripLog.Category.PLACE, "古い位置（${ageS}秒前・精度${loc.accuracy.toInt()}m）は使わない")
+                }
+                return
+            }
             val (_, time) = TripController.now()
             val event = TripEvent.LocationChanged(LatLon(loc.latitude, loc.longitude), time)
             TripController.handle(this@TripService, event)

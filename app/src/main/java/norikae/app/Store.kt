@@ -21,6 +21,7 @@ object Store {
     private const val KEY_DAY_OFF = "day_off"
     private const val KEY_LEFT_ORIGIN = "left_origin_at"
     private const val KEY_STANDBY_PLACE = "standby_place"
+    private const val KEY_AUTO_PAUSED = "auto_start_paused_date"
     private const val KEY_STANDBY_AT = "standby_started_at"
     private const val KEY_LAST_TAB = "last_tab"
     private const val KEY_CHECKED_AT = "timetable_checked_at"
@@ -116,6 +117,15 @@ object Store {
 
     fun saveLeftOrigin(ctx: Context, serviceDate: LocalDate, place: AutoStartPlace, time: ServiceTime) {
         prefs(ctx).edit().putString(KEY_LEFT_ORIGIN, "$serviceDate|${place.name}|${time.minutes}").apply()
+    }
+
+    // ---- 今夜の自動開始のお休み（「やめる」「中止」を押した夜は、待機も乗り物検知も始めない）----
+
+    fun isAutoStartPaused(ctx: Context, serviceDate: LocalDate): Boolean =
+        prefs(ctx).getString(KEY_AUTO_PAUSED, null) == serviceDate.toString()
+
+    fun setAutoStartPaused(ctx: Context, serviceDate: LocalDate, paused: Boolean) {
+        prefs(ctx).edit().apply { if (paused) putString(KEY_AUTO_PAUSED, serviceDate.toString()) else remove(KEY_AUTO_PAUSED) }.apply()
     }
 
     // ---- 待機（自動開始の準備）----
