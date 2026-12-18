@@ -253,6 +253,39 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // 鳴っている間は一番上に赤い帯：押すと鳴動画面（大きい「起きた（止める）」）が開く。帯の中の「止める」でも止まる
+            if (Ringer.ringing) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = RED),
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            startActivity(
+                                Intent(ctx, RingingActivity::class.java)
+                                    .putExtra(RingingActivity.EXTRA_TITLE, "起きて！")
+                                    .putExtra(RingingActivity.EXTRA_MESSAGE, "アラームが鳴っています")
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                            )
+                        },
+                    ) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("アラームが鳴っています", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                Text("タップで鳴動画面を開く", color = Color.White, fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    TripLog.add(ctx, TripLog.Category.USER, "トップ画面の帯の「止める」を押した")
+                                    TripController.handle(ctx, TripEvent.UserAwake(TripController.now().second))
+                                    FreeController.handle(ctx, TripEvent.UserAwake(TripController.now().second))
+                                    Ringer.stop(ctx)
+                                    refresh()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = RED),
+                            ) { Text("止める", fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+            }
             item { PermissionCard(showOptional = false) }
 
             if (trip != null) {

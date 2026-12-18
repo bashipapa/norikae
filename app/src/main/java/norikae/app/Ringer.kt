@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import norikae.core.RingKind
@@ -76,7 +78,10 @@ object Ringer {
             .addAction(0, "止める", stop)
             .setAutoCancel(false)
             .setOngoing(true)
-            .setSilent(true)
+            // setSilent にすると画面が点いているときの「上のポップアップ（ヘッズアップ）」が出ない機種がある。
+            // 音と振動はチャンネル側で切ってあり（AlarmPlayer が鳴らす）、ポップアップだけ出す（2026-12-18 の要望）
+            .setOnlyAlertOnce(false)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
     }
 
@@ -84,7 +89,8 @@ object Ringer {
      * 鳴らす。[level] 1=アラーム音、2以上=サイレン。どれもアラーム音量を最大にし、強い振動を続ける。
      */
     /** いま鳴っているか（トップ画面に「止める」ボタンを出すため） */
-    @Volatile var ringing: Boolean = false
+    /** Compose の状態にしておくと、鳴り始め・止めたときにトップ画面の帯がすぐ切り替わる */
+    var ringing: Boolean by androidx.compose.runtime.mutableStateOf(false)
         private set
 
     fun ring(ctx: Context, kind: RingKind, message: String, level: Int = 1) {
